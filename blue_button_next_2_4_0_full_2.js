@@ -1,11 +1,11 @@
 /*
  * ============================================================================
- * BLUE-BUTTON NEXT 2.4.0 FULL — HYBRID ADAPTER ENGINE & SEARCH ENGINE 2.0
+ * BLUE-BUTTON NEXT 2.4.0 FULL — UNIVERSAL SOURCE SCANNER & RESTORED BLUE BUTTON
  * ============================================================================
- * Strict ES5 single-file bundle (39 modules). Zero external dependencies.
- * Features: 5-Priority Hybrid Adapter Engine, Persistent Auto Adapter Factory (version-aware),
- * Live Diagnostic (green ONLY after real verification), Search Engine 2.0, Series Logic Engine,
- * Restored Resilient Blue Button, 21 Built-in Adapters, Classic bb5 Dark/Blue/ANDRPROD UI.
+ * Strict ES5 single-file bundle (37 modules). Zero external dependencies.
+ * Features: Restored resilient blue card button (.button--bb3), Universal Lampa Source
+ * Scanner (Levels A/B/C), 8-Method Adapter Contract, Queued Real Compatibility Verifier,
+ * Series Logic Engine, Hybrid Source System, Strict Quality Filter, Classic bb5 UI.
  * ============================================================================
  */
 (function () {
@@ -19,7 +19,7 @@
 // ==================== MODULE: src/core/config.js ====================
 
 /*
- * BLUE-BUTTON NEXT 2.4.0 FULL — Core Configuration (Hybrid Adapter Engine + Search Engine 2.0)
+ * BLUE-BUTTON NEXT 2.3.0 FULL — Core Configuration (Blue Button Recovery + Universal Source Scanner)
  * Strict ES5 module. Zero external plugin dependencies.
  */
 (function (root) {
@@ -71,6 +71,7 @@
     uafresh_kinotron: 9500,
     uafresh_anitube: 9000,
     uafresh_animeua: 9000,
+    uafresh_uakino: 9500,
     showwwy: 9500,
     lvid: 9500,
     bwa_custom: 10000
@@ -90,7 +91,7 @@
 
   BB.DEFAULTS = {
     uiLang: '',
-    sourceMode: 'hybrid',
+    sourceMode: 'hybrid', // 'installed' | 'builtin' | 'hybrid' (all available)
     proxyMode: 'off',
     timeoutMs: 11000,
     maxConcurrency: 4,
@@ -118,6 +119,7 @@
       uafresh_kinotron: true,
       uafresh_anitube: true,
       uafresh_animeua: true,
+      uafresh_uakino: true,
       smotret24: true,
       z01: true,
       wtch: true,
@@ -943,7 +945,7 @@
       all_sources: 'Все',
       season_n: 'Сезон',
       episode_n: 'Серия',
-      empty_results: 'По выбранным фильтрам варианты не найдены. Нажмите «Повторить» или откройте «Диагностика».',
+      empty_results: 'По выбранным фильтрам варианты не найдены. Нажмите «Повторить».',
       launching: 'Запуск',
       play_error: 'Ошибка воспроизведения',
       cache_cleared: 'Кэш поиска очищен',
@@ -998,8 +1000,6 @@
       btn_scan_plugins: 'Сканировать установленные плагины',
       btn_rescan_plugins: 'Повторить сканирование',
       btn_verify_compat: 'Проверить совместимость',
-      btn_create_adapters: 'Создать адаптеры',
-      btn_update_adapters: 'Обновить адаптеры',
       mode_all_avail: 'Все доступные источники',
       compat_COMPATIBLE: 'Совместим',
       compat_ALREADY_INTEGRATED: 'Уже встроен',
@@ -1063,7 +1063,7 @@
       all_sources: 'Усі',
       season_n: 'Сезон',
       episode_n: 'Серія',
-      empty_results: 'За вибраними фільтрами варіанти не знайдено. Натисніть «Повторити» або відкрийте «Діагностика».',
+      empty_results: 'За вибраними фільтрами варіанти не знайдено. Натисніть «Повторити».',
       launching: 'Запуск',
       play_error: 'Помилка відтворення',
       cache_cleared: 'Кеш пошуку очищено',
@@ -1118,8 +1118,6 @@
       btn_scan_plugins: 'Сканувати встановлені плагіни',
       btn_rescan_plugins: 'Повторити сканування',
       btn_verify_compat: 'Перевірити сумісність',
-      btn_create_adapters: 'Створити адаптери',
-      btn_update_adapters: 'Оновити адаптери',
       mode_all_avail: 'Усі доступні джерела',
       compat_COMPATIBLE: 'Сумісний',
       compat_ALREADY_INTEGRATED: 'Вже вбудовано',
@@ -5422,7 +5420,8 @@
     { id: 'uafresh_uafilm',    name: 'UAFresh: UAFilm',    domain: 'https://klonua.com',   animeOnly: false },
     { id: 'uafresh_kinotron',  name: 'UAFresh: Kinotron',  domain: 'https://kinotron.tv',  animeOnly: false },
     { id: 'uafresh_anitube',   name: 'UAFresh: AniTube',   domain: 'https://anitube.in.ua', animeOnly: true },
-    { id: 'uafresh_animeua',   name: 'UAFresh: AnimeUA',   domain: 'https://animeua.club', animeOnly: true }
+    { id: 'uafresh_animeua',   name: 'UAFresh: AnimeUA',   domain: 'https://animeua.club', animeOnly: true },
+    { id: 'uafresh_uakino',    name: 'UAKino.ax',          domain: 'https://uakino.ax',    animeOnly: false }
   ];
 
   var NEWS_RE = /\/(\d+)-[^\/?#]*\.html$/i;
@@ -6086,7 +6085,7 @@
     priority: 68,
     enabledByDefault: false,
     authRequired: true,
-    authNote: 'Оригинальный app.bwa.ad/online.js сильно обфусцирован. Укажите свой URL сервера BWA/Lampac в настройках и включите источник.',
+    authNote: 'Объединяет оба адреса BWA (bwa.ad/rc и app.bwa.ad/online.js) без дублирования. Укажите свой URL сервера BWA/Lampac в настройках и включите источник.',
     supportsMovies: true,
     supportsSeries: true,
     attribution: 'Standard Lampac/BWA protocol client for user-configured server',
@@ -6714,462 +6713,6 @@
 })(typeof window !== 'undefined' ? window : global);
 
 
-// ==================== MODULE: src/discovery/auto_adapter_factory.js ====================
-
-/*
- * BLUE-BUTTON NEXT 2.4.0 FULL — Auto Adapter Factory
- * Strict ES5.
- * Creates, persists, updates (on plugin version change), disables, and removes standardized
- * BB.AdapterAPI adapters for compatible installed Lampa plugins.
- *   - Never modifies original plugin code.
- *   - Never extracts private tokens, cookies, or passwords.
- *   - Persists verified adapters in BB.Storage so they survive Lampa restarts.
- *   - Prevents duplicate adapter registration.
- */
-(function (root) {
-  'use strict';
-  var BB = root.BB8 = root.BB8 || {};
-
-  var STORAGE_KEY = 'auto_adapters_v24';
-  var STATIC_HOSTS_RE = /(^|\.)(raw\.githubusercontent\.com|githubusercontent\.com|github\.com|github\.io|gitlab\.io|jsdelivr\.net|unpkg\.com|cdnjs\.cloudflare\.com|pages\.dev|netlify\.app|vercel\.app)$/i;
-  var LAMPAC_URL_RE = /(?:\/online(?:\.js|\/js\/)|\/lite(?:\/|$)|:9118(?:\/|$)|(?:^|\.)bwa\.(?:ad|to))/i;
-
-  function loadSavedMap() {
-    var raw = BB.Storage.get(STORAGE_KEY, {});
-    return (raw && typeof raw === 'object' && !Array.isArray(raw)) ? raw : {};
-  }
-
-  function saveMap(map) {
-    BB.Storage.set(STORAGE_KEY, map);
-  }
-
-  function extractHostOrigin(url) {
-    var m = /^(https?:\/\/[^\/\s?#]+)/i.exec(String(url || ''));
-    return m ? m[1] : '';
-  }
-
-  function isKnownLampacUrl(url) {
-    var u = BB.Utils.trim(url || '');
-    if (!/^https?:\/\//i.test(u)) return false;
-    var hostM = /^https?:\/\/([^\/:]+)/i.exec(u);
-    if (!hostM || STATIC_HOSTS_RE.test(hostM[1])) return false;
-    return LAMPAC_URL_RE.test(u);
-  }
-
-  function buildPublicApiAdapter(adapterId, plugin) {
-    var apiObj = plugin.apiRef;
-    var searchFn = plugin.searchMethod;
-    var resolveFn = plugin.resolveMethod;
-    var caps = plugin.capabilities || {};
-
-    return {
-      id: adapterId,
-      name: plugin.name,
-      version: plugin.version || '1.0',
-      origin: 'installed',
-      group: 'installed',
-      protocol: 'auto_public_api',
-      priority: 76,
-      enabledByDefault: true,
-      authRequired: !!plugin.authRequired,
-      supportsMovies: caps.movies !== false,
-      supportsSeries: caps.series !== false,
-      supportsSeasons: caps.seasons !== false,
-      supportsEpisodes: caps.episodes !== false,
-      supportsPlayback: caps.playback !== false,
-      isCustomConnection: true,
-      attribution: 'Auto Adapter Factory (Public API): ' + plugin.name,
-      initialize: typeof apiObj.initialize === 'function' ? function (cfg) { return apiObj.initialize(cfg); } : undefined,
-      searchMovie: typeof apiObj.searchMovie === 'function' ? function (q, ctx, done) { return apiObj.searchMovie(q, ctx, done); } : undefined,
-      searchSeries: typeof apiObj.searchSeries === 'function' ? function (q, ctx, done) { return apiObj.searchSeries(q, ctx, done); } : undefined,
-      getSeasons: typeof apiObj.getSeasons === 'function' ? function (q, ctx, done) { return apiObj.getSeasons(q, ctx, done); } : undefined,
-      getEpisodes: typeof apiObj.getEpisodes === 'function' ? function (q, s, ctx, done) { return apiObj.getEpisodes(q, s, ctx, done); } : undefined,
-      getStreams: resolveFn ? function (item, ctx, onOk, onErr) {
-        try { if (resolveFn === "getStreams" || resolveFn === "getStream") apiObj[resolveFn](item, ctx, onOk, onErr); else apiObj[resolveFn](item, onOk, onErr); } catch (e) { onErr({ code: BB.STATUS.PARSE_ERROR, message: String(e && e.message || e) }); }
-      } : undefined,
-      getQuality: typeof apiObj.getQuality === 'function' ? function (items) { return apiObj.getQuality(items); } : undefined,
-      search: function (query, ctx, done) {
-        try {
-          var called = false;
-          var finish = function (res) {
-            if (called) return;
-            called = true;
-            var arr = Array.isArray(res) ? res : (res && Array.isArray(res.items) ? res.items : []);
-            done({ items: arr, error: (res && res.error) || null });
-          };
-          var ret = apiObj[searchFn](query, finish);
-          if (ret && typeof ret.then === 'function') {
-            ret.then(function (r) { finish(r); }, function (e) {
-              if (!called) { called = true; done({ items: [], error: { code: BB.STATUS.HTTP_ERROR, message: String(e && e.message || e) } }); }
-            });
-          } else if (Array.isArray(ret)) {
-            finish(ret);
-          }
-        } catch (ex) {
-          done({ items: [], error: { code: BB.STATUS.PARSE_ERROR, message: String(ex && ex.message || ex) } });
-        }
-      }
-    };
-  }
-
-  function buildLampacServerAdapter(adapterId, name, version, hostOrigin) {
-    return {
-      id: adapterId,
-      name: name,
-      version: version || '1.0',
-      origin: 'installed',
-      group: 'installed',
-      protocol: 'auto_lampac_interface',
-      priority: 72,
-      enabledByDefault: true,
-      authRequired: false,
-      supportsMovies: true,
-      supportsSeries: true,
-      supportsSeasons: true,
-      supportsEpisodes: true,
-      supportsPlayback: true,
-      isCustomConnection: true,
-      attribution: 'Auto Adapter Factory (Lampac/BWA Server): ' + hostOrigin,
-      search: function (query, ctx, done) {
-        if (!BB.LampacClient) {
-          done({ items: [], error: { code: BB.STATUS.EMPTY, message: 'LampacClient недоступен' } });
-          return;
-        }
-        BB.LampacClient.searchLampacHost({
-          sourceId: adapterId,
-          sourceName: name,
-          sourceGroup: 'installed',
-          host: hostOrigin,
-          servers: [hostOrigin],
-          timeout: ctx && ctx.timeoutMs ? ctx.timeoutMs : 9000
-        }, query, ctx || {}, done);
-      }
-    };
-  }
-
-  function createForPlugin(plugin, strategy) {
-    if (!plugin || !plugin.id) return { ok: false, message: 'Некорректный объект плагина' };
-    var adapterId = 'auto_' + plugin.id;
-    var rawAdapter = null;
-    var hostOrigin = '';
-
-    if (strategy === 'PUBLIC_API' || strategy === 'OFFICIAL_PROVIDER') {
-      if (!plugin.apiRef || !plugin.searchMethod) {
-        return { ok: false, message: 'Публичный интерфейс плагина недоступен' };
-      }
-      rawAdapter = buildPublicApiAdapter(adapterId, plugin);
-    } else if (strategy === 'KNOWN_INTERFACE') {
-      hostOrigin = extractHostOrigin(plugin.url);
-      if (!hostOrigin || !isKnownLampacUrl(plugin.url)) {
-        return { ok: false, message: 'URL не соответствует поддерживаемому интерфейсу Lampac/BWA' };
-      }
-      rawAdapter = buildLampacServerAdapter(adapterId, plugin.name, plugin.version, hostOrigin);
-    } else {
-      return { ok: false, message: 'Неподдерживаемая стратегия создания адаптера: ' + strategy };
-    }
-
-    var registered = BB.SourceManager.register(rawAdapter);
-    if (!registered) return { ok: false, message: 'Не удалось зарегистрировать адаптер' };
-
-    var map = loadSavedMap();
-    var prev = map[plugin.id];
-    var nowIso = new Date().toISOString();
-    var enabled = prev ? (prev.enabled !== false) : true;
-    BB.SourceManager.setEnabled(adapterId, enabled);
-
-    map[plugin.id] = {
-      pluginId: plugin.id,
-      adapterId: adapterId,
-      name: plugin.name,
-      sourceVersion: String(plugin.version || ''),
-      strategy: strategy,
-      hostOrigin: hostOrigin,
-      url: plugin.url || '',
-      enabled: enabled,
-      createdAt: prev ? prev.createdAt : nowIso,
-      updatedAt: nowIso
-    };
-    saveMap(map);
-
-    if (BB.Logger) BB.Logger.info('AutoAdapterFactory', 'Created/updated adapter ' + adapterId + ' (' + strategy + ', v' + (plugin.version || '-') + ')');
-    return { ok: true, adapterId: adapterId, updated: !!prev, strategy: strategy, message: 'Адаптер «' + plugin.name + '» создан (' + strategy + ').' };
-  }
-
-  function updateIfVersionChanged(plugin) {
-    if (!plugin || !plugin.id) return { updated: false };
-    var map = loadSavedMap();
-    var rec = map[plugin.id];
-    if (!rec) return { updated: false };
-    var newVer = String(plugin.version || '');
-    if (rec.sourceVersion === newVer && BB.SourceManager.get(rec.adapterId)) {
-      return { updated: false, adapterId: rec.adapterId };
-    }
-    var res = createForPlugin(plugin, rec.strategy);
-    return { updated: !!(res && res.ok), adapterId: rec.adapterId, oldVersion: rec.sourceVersion, newVersion: newVer };
-  }
-
-  function setEnabled(pluginId, enabled) {
-    var map = loadSavedMap();
-    var rec = map[pluginId];
-    if (!rec) return { ok: false, message: 'Адаптер не найден' };
-    rec.enabled = !!enabled;
-    rec.updatedAt = new Date().toISOString();
-    saveMap(map);
-    if (BB.SourceManager.get(rec.adapterId)) {
-      BB.SourceManager.setEnabled(rec.adapterId, rec.enabled);
-    }
-    return { ok: true, message: 'Адаптер «' + rec.name + '» ' + (rec.enabled ? 'включён' : 'отключён') + '.' };
-  }
-
-  function remove(pluginId) {
-    var map = loadSavedMap();
-    var rec = map[pluginId];
-    if (rec) {
-      if (BB.SourceManager.get(rec.adapterId)) {
-        BB.SourceManager.setEnabled(rec.adapterId, false);
-        BB.SourceManager.unregister(rec.adapterId);
-      }
-      delete map[pluginId];
-      saveMap(map);
-    }
-    return { ok: true, message: 'Адаптер удалён (исходный плагин не затронут).' };
-  }
-
-  function listSaved() {
-    var map = loadSavedMap();
-    var out = [];
-    for (var k in map) {
-      if (Object.prototype.hasOwnProperty.call(map, k)) out.push(map[k]);
-    }
-    return out;
-  }
-
-  function restoreSaved() {
-    var map = loadSavedMap();
-    var scanned = BB.PluginDiscovery ? BB.PluginDiscovery.scan() : [];
-    var byId = {};
-    for (var i = 0; i < scanned.length; i++) byId[scanned[i].id] = scanned[i];
-
-    var restored = 0;
-    for (var pid in map) {
-      if (!Object.prototype.hasOwnProperty.call(map, pid)) continue;
-      var rec = map[pid];
-      if (!rec) continue;
-      if (rec.strategy === 'KNOWN_INTERFACE' && rec.hostOrigin) {
-        var ad = buildLampacServerAdapter(rec.adapterId, rec.name, rec.sourceVersion, rec.hostOrigin);
-        if (BB.SourceManager.register(ad)) {
-          BB.SourceManager.setEnabled(rec.adapterId, rec.enabled !== false);
-          restored++;
-        }
-      } else if (byId[pid] && byId[pid].apiRef) {
-        var r = createForPlugin(byId[pid], rec.strategy);
-        if (r && r.ok) {
-          BB.SourceManager.setEnabled(rec.adapterId, rec.enabled !== false);
-          restored++;
-        }
-      }
-    }
-    if (BB.Logger) BB.Logger.info('AutoAdapterFactory', 'Restored ' + restored + ' persisted adapter(s) on boot');
-    return restored;
-  }
-
-  BB.AutoAdapterFactory = {
-    isKnownLampacUrl: isKnownLampacUrl,
-    createForPlugin: createForPlugin,
-    updateIfVersionChanged: updateIfVersionChanged,
-    setEnabled: setEnabled,
-    remove: remove,
-    listSaved: listSaved,
-    restoreSaved: restoreSaved
-  };
-})(typeof window !== 'undefined' ? window : global);
-
-
-// ==================== MODULE: src/discovery/hybrid_adapter_engine.js ====================
-
-/*
- * BLUE-BUTTON NEXT 2.4.0 FULL — Hybrid Adapter Engine & Sanitized Ring-Buffer Logger
- * Strict ES5.
- * Implements the 5-priority resolution cascade for every discovered Lampa plugin:
- *   Priority 1 (EXISTING_ADAPTER): existing built-in or saved auto adapter (auto-updates on version change)
- *   Priority 2 (PUBLIC_API): direct connection through verified public JS API
- *   Priority 3 (OFFICIAL_PROVIDER): official Lampa video provider registration interface
- *   Priority 4 (KNOWN_INTERFACE): individual adapter for recognized open Lampac/BWA server URL
- *   Priority 5 (INCOMPATIBLE): detailed report explaining exact incompatibility reason (never forced!)
- */
-(function (root) {
-  'use strict';
-  var BB = root.BB8 = root.BB8 || {};
-
-  // Lightweight sanitized ring-buffer logger (max 150 entries, never logs tokens/secrets)
-  var logEntries = [];
-  function pushLog(level, scope, msg) {
-    var clean = BB.Utils && BB.Utils.sanitizeText ? BB.Utils.sanitizeText(msg || '') : String(msg || '');
-    logEntries.push({
-      ts: new Date().toISOString().slice(11, 19),
-      level: level,
-      scope: scope,
-      msg: clean
-    });
-    if (logEntries.length > 150) logEntries.shift();
-  }
-
-  BB.Logger = {
-    info: function (scope, msg) { pushLog('INFO', scope, msg); },
-    warn: function (scope, msg) { pushLog('WARN', scope, msg); },
-    error: function (scope, msg) { pushLog('ERROR', scope, msg); },
-    getEntries: function () { return logEntries.slice(); },
-    clear: function () { logEntries = []; }
-  };
-
-  var lastAnalysis = [];
-
-  function resolvePluginPriority(plugin) {
-    // Priority 1: Existing built-in or saved auto adapter
-    if (plugin.builtinCompatId && BB.SourceManager.get(plugin.builtinCompatId)) {
-      return {
-        priority: 1,
-        strategy: 'EXISTING_ADAPTER',
-        adapterId: plugin.builtinCompatId,
-        compatible: true,
-        interfaceDetected: true,
-        adapterCreated: true,
-        reason: 'Приоритет 1: уже поддерживается проверенным встроенным адаптером (' + plugin.builtinCompatId + ').'
-      };
-    }
-
-    var savedList = BB.AutoAdapterFactory ? BB.AutoAdapterFactory.listSaved() : [];
-    for (var i = 0; i < savedList.length; i++) {
-      if (savedList[i].pluginId === plugin.id) {
-        var upd = BB.AutoAdapterFactory.updateIfVersionChanged(plugin);
-        return {
-          priority: 1,
-          strategy: 'EXISTING_ADAPTER',
-          adapterId: savedList[i].adapterId,
-          compatible: true,
-          interfaceDetected: true,
-          adapterCreated: !!BB.SourceManager.get(savedList[i].adapterId),
-          versionUpdated: !!(upd && upd.updated),
-          reason: upd && upd.updated
-            ? ('Приоритет 1: сохранённый адаптер обновлён под версию ' + (plugin.version || '-') + '.')
-            : 'Приоритет 1: используется ранее сохранённый проверенный адаптер.'
-        };
-      }
-    }
-
-    // Priority 2: Verified Public JS API
-    if (plugin.level === 'LEVEL_A' && plugin.apiRef && plugin.searchMethod) {
-      return {
-        priority: 2,
-        strategy: 'PUBLIC_API',
-        adapterId: 'auto_' + plugin.id,
-        compatible: true,
-        interfaceDetected: true,
-        adapterCreated: !!BB.SourceManager.get('auto_' + plugin.id),
-        reason: 'Приоритет 2: обнаружен публичный JS API (' + (plugin.methods || []).join(', ') + ').'
-      };
-    }
-
-    // Priority 3: Official Lampa Video Provider registration with callable methods
-    if (plugin.sourceType === 'manifest_component' && plugin.apiRef && plugin.searchMethod) {
-      return {
-        priority: 3,
-        strategy: 'OFFICIAL_PROVIDER',
-        adapterId: 'auto_' + plugin.id,
-        compatible: true,
-        interfaceDetected: true,
-        adapterCreated: !!BB.SourceManager.get('auto_' + plugin.id),
-        reason: 'Приоритет 3: официальный видеопровайдер Lampa с публичными методами.'
-      };
-    }
-
-    // Priority 4: Known open Lampac/BWA server interface URL
-    if (plugin.url && BB.AutoAdapterFactory && BB.AutoAdapterFactory.isKnownLampacUrl(plugin.url)) {
-      return {
-        priority: 4,
-        strategy: 'KNOWN_INTERFACE',
-        adapterId: 'auto_' + plugin.id,
-        compatible: true,
-        interfaceDetected: true,
-        adapterCreated: !!BB.SourceManager.get('auto_' + plugin.id),
-        reason: 'Приоритет 4: распознан открытый протокол Lampac/BWA — возможно создание индивидуального адаптера.'
-      };
-    }
-
-    // Priority 5: Incompatible — detailed explanation, never forced
-    return {
-      priority: 5,
-      strategy: 'INCOMPATIBLE',
-      adapterId: '',
-      compatible: false,
-      interfaceDetected: false,
-      adapterCreated: false,
-      reason: 'Приоритет 5 (Несовместим): ' + (plugin.compatibilityReason || 'плагин не предоставляет безопасного публичного интерфейса поиска видео.')
-    };
-  }
-
-  function analyzeAll() {
-    var plugins = BB.PluginDiscovery ? BB.PluginDiscovery.scan() : [];
-    var report = [];
-    for (var i = 0; i < plugins.length; i++) {
-      var p = plugins[i];
-      var res = resolvePluginPriority(p);
-      report.push({
-        plugin: p,
-        priority: res.priority,
-        strategy: res.strategy,
-        adapterId: res.adapterId,
-        compatible: res.compatible,
-        interfaceDetected: res.interfaceDetected,
-        adapterCreated: res.adapterCreated,
-        versionUpdated: !!res.versionUpdated,
-        reason: res.reason
-      });
-    }
-    lastAnalysis = report;
-    BB.Logger.info('HybridAdapterEngine', 'Analyzed ' + report.length + ' discovered plugin(s)');
-    return report.slice();
-  }
-
-  function buildAdaptersForCompatible() {
-    var items = analyzeAll();
-    var created = [];
-    for (var i = 0; i < items.length; i++) {
-      var entry = items[i];
-      if (!entry.compatible) continue;
-      if (entry.strategy === 'PUBLIC_API' || entry.strategy === 'OFFICIAL_PROVIDER' || entry.strategy === 'KNOWN_INTERFACE') {
-        if (!BB.SourceManager.get(entry.adapterId)) {
-          var r = BB.AutoAdapterFactory.createForPlugin(entry.plugin, entry.strategy);
-          if (r && r.ok) {
-            entry.adapterCreated = true;
-            created.push(r.adapterId);
-          }
-        }
-      }
-    }
-    return { created: created, totalAnalyzed: items.length };
-  }
-
-  function updateAllAdapters() {
-    var plugins = BB.PluginDiscovery ? BB.PluginDiscovery.scan() : [];
-    var updated = [];
-    for (var i = 0; i < plugins.length; i++) {
-      var u = BB.AutoAdapterFactory ? BB.AutoAdapterFactory.updateIfVersionChanged(plugins[i]) : { updated: false };
-      if (u && u.updated) updated.push(u.adapterId);
-    }
-    return { updated: updated };
-  }
-
-  BB.HybridAdapterEngine = {
-    resolvePluginPriority: resolvePluginPriority,
-    analyzeAll: analyzeAll,
-    buildAdaptersForCompatible: buildAdaptersForCompatible,
-    updateAllAdapters: updateAllAdapters,
-    getLastAnalysis: function () { return lastAnalysis.slice(); }
-  };
-})(typeof window !== 'undefined' ? window : global);
-
-
 // ==================== MODULE: src/discovery/manual_sources.js ====================
 
 /*
@@ -7651,8 +7194,8 @@
           verifySingleAdapter(ad, opts, function (rep) {
             results.push(rep);
             // Sync verification back into PluginDiscovery if linked to a discovered plugin
-            if (BB.PluginDiscovery && (ad.id.indexOf('dyn_') === 0 || ad.id.indexOf('auto_') === 0)) {
-              BB.PluginDiscovery.recordVerification(ad.id.replace(/^(?:dyn_|auto_)/, ''), rep);
+            if (BB.PluginDiscovery && ad.id.indexOf('dyn_') === 0) {
+              BB.PluginDiscovery.recordVerification(ad.id.slice(4), rep);
             }
             if (typeof onProgress === 'function') onProgress(rep, results.length, list.length);
             active--;
@@ -7752,34 +7295,6 @@
     lines.push('============================================================');
     lines.push('');
 
-    // Section 0: Hybrid Adapter Engine Live Diagnostic Matrix (OK ONLY after real verification!)
-    if (BB.HybridAdapterEngine) {
-      var analysis = BB.HybridAdapterEngine.getLastAnalysis();
-      if (!analysis.length) analysis = BB.HybridAdapterEngine.analyzeAll();
-      lines.push("--- LIVE DIAGNOSTIC: HYBRID ADAPTER ENGINE (" + analysis.length + " plugins) ---");
-      for (var ai = 0; ai < analysis.length; ai++) {
-        var an = analysis[ai];
-        var pl = an.plugin;
-        var livePl = BB.PluginDiscovery && BB.PluginDiscovery.getDetails ? BB.PluginDiscovery.getDetails(pl.id) : null;
-        var v = (livePl && livePl.verification) || pl.verification || null;
-        var stMovie = v ? (v.movieResults > 0 ? "OK(" + v.movieResults + ")" : "0") : "NOT_TESTED";
-        var stSeries = v ? (v.seriesResults > 0 ? "OK(" + v.seriesResults + ")" : "0") : "NOT_TESTED";
-        var stSeasons = v ? String(v.seasonsFound || 0) : "NOT_TESTED";
-        var stEpisodes = v ? String(v.episodesFound || 0) : "NOT_TESTED";
-        var stQuality = v ? (v.qualitiesFound && v.qualitiesFound.length ? v.qualitiesFound.join(",") : "0") : "NOT_TESTED";
-        var stLink = v ? (v.verifiedPlayable ? "VERIFIED" : "FAIL") : "NOT_TESTED";
-        lines.push("[" + pl.id + "] " + pl.name + (pl.version ? (" v" + pl.version) : "") +
-          " | detected=YES | interface=" + (an.interfaceDetected ? "YES" : "NO") +
-          " | strategy=P" + an.priority + ":" + an.strategy +
-          " | adapter=" + (an.adapterCreated ? ("YES(" + an.adapterId + ")") : "NO") +
-          " | movie=" + stMovie + " | series=" + stSeries +
-          " | seasons=" + stSeasons + " | episodes=" + stEpisodes +
-          " | quality=" + stQuality + " | link=" + stLink +
-          (!an.compatible ? (" | reason=" + BB.Utils.sanitizeText(an.reason)) : ""));
-      }
-      lines.push("");
-    }
-
     // Section 1: Discovered Lampa Plugins
     if (BB.PluginDiscovery) {
       var discovered = BB.PluginDiscovery.getLastScan();
@@ -7870,17 +7385,6 @@
       lines.push('No search session executed yet. Open a movie/series card and press BLUE-BUTTON NEXT.');
     }
 
-    if (BB.Logger) {
-      var logs = BB.Logger.getEntries();
-      if (logs.length) {
-        lines.push("");
-        lines.push("--- RECENT ENGINE LOGS (" + Math.min(logs.length, 15) + ") ---");
-        var startL = Math.max(0, logs.length - 15);
-        for (var li = startL; li < logs.length; li++) {
-          lines.push("[" + logs[li].ts + "] [" + logs[li].level + "] " + logs[li].scope + ": " + logs[li].msg);
-        }
-      }
-    }
     return lines.join('\n');
   }
 
@@ -7966,6 +7470,7 @@
     uafresh_kinotron:      { short: 'Kinotron',    dot: '#f97316' },
     uafresh_anitube:       { short: 'AniTube',     dot: '#fb7185' },
     uafresh_animeua:       { short: 'AnimeUA',     dot: '#a855f7' },
+    uafresh_uakino:        { short: 'UAKino.ax',   dot: '#38bdf8' },
     smotret24:             { short: 'Smotret24',   dot: '#f43f5e' },
     z01:                   { short: 'Z01 Online',  dot: '#22c55e' },
     wtch:                  { short: 'WTCH',        dot: '#3b82f6' },
@@ -8014,6 +7519,81 @@
         dom.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
       }
     } catch (e) {}
+  }
+
+  // Secret TV-remote sequence detector for hidden diagnostics:
+  // Back -> Back -> Up -> Down -> Left -> Right -> OK
+  function createSecretComboDetector(onUnlock, onNormalBack, opts) {
+    var o = opts || {};
+    var seq = ['back', 'back', 'up', 'down', 'left', 'right', 'ok'];
+    var doubleBackMs = Number(o.doubleBackMs || 380);
+    var expireMs = Number(o.expireMs || 7000);
+    var idx = 0;
+    var backTimer = null;
+    var expireTimer = null;
+
+    function clearTimers() {
+      if (backTimer) { clearTimeout(backTimer); backTimer = null; }
+      if (expireTimer) { clearTimeout(expireTimer); expireTimer = null; }
+    }
+
+    function reset() {
+      clearTimers();
+      idx = 0;
+    }
+
+    function armExpire() {
+      if (expireTimer) clearTimeout(expireTimer);
+      expireTimer = setTimeout(function () { idx = 0; }, expireMs);
+    }
+
+    function push(action) {
+      var key = String(action || '').toLowerCase();
+      if (key === 'back') {
+        if (idx === 0) {
+          idx = 1;
+          backTimer = setTimeout(function () {
+            backTimer = null;
+            idx = 0;
+            if (typeof onNormalBack === 'function') onNormalBack();
+          }, doubleBackMs);
+          return { matched: false, armed: false, pendingBack: true, consumed: true };
+        }
+        if (idx === 1) {
+          if (backTimer) { clearTimeout(backTimer); backTimer = null; }
+          idx = 2;
+          armExpire();
+          return { matched: false, armed: true, pendingBack: false, consumed: true };
+        }
+        reset();
+        if (typeof onNormalBack === 'function') onNormalBack();
+        return { matched: false, armed: false, pendingBack: false, consumed: false };
+      }
+
+      if (idx < 2) return { matched: false, armed: false, pendingBack: false, consumed: false };
+
+      if (key === seq[idx]) {
+        idx++;
+        armExpire();
+        if (idx >= seq.length) {
+          reset();
+          if (typeof onUnlock === 'function') onUnlock();
+          return { matched: true, armed: false, pendingBack: false, consumed: true };
+        }
+        return { matched: false, armed: true, pendingBack: false, consumed: false };
+      }
+
+      reset();
+      return { matched: false, armed: false, pendingBack: false, consumed: false };
+    }
+
+    return {
+      push: push,
+      reset: reset,
+      destroy: clearTimers,
+      isAwaitingOk: function () { return idx === seq.length - 1; },
+      isArmed: function () { return idx >= 2; }
+    };
   }
 
   // Pure helper exposed for unit testing: strictly filters items by source, season, episode, quality, voice
@@ -8539,7 +8119,7 @@
       '.bb5-set-row:last-child{border-bottom:none}',
       '.bb5-set-val{color:#e2e8f0;font-weight:600}',
       '.bb5-var-row{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:.9em 1.15em;border-radius:.75em;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.09);cursor:pointer}',
-      '.bb5-var-row.focus,.bb5-var-row:hover{background:#fff;color:#0b1020}',
+      '.bb5-var-row.focus,.bb5-var-row:hover{background:#fff;color:#0b1020;transform:scale(1.012);box-shadow:0 0 0 .18em rgba(96,165,250,.92)}',
       '.bb5-var-row__main{min-width:0;flex:1 1 auto}',
       '.bb5-var-row__top{font-size:1em;font-weight:700;display:flex;flex-wrap:wrap;gap:.5em;align-items:center}',
       '.bb5-var-row__sub{margin-top:.25em;font-size:.84em;opacity:.76}',
@@ -8638,6 +8218,52 @@
         backdropEl.append(img);
       }
       backdropEl.append('<div class="bb5-backdrop__vignette"></div>');
+    }
+
+    var secretCombo = createSecretComboDetector(
+      function () {
+        if (BB.Diagnostics && typeof BB.Diagnostics.openModal === 'function') {
+          BB.Diagnostics.openModal();
+        }
+      },
+      function () {
+        if (destroyed) return;
+        if (session) session.cancel();
+        if (root.Lampa && root.Lampa.Activity) root.Lampa.Activity.backward();
+      }
+    );
+
+    function onGlobalKeyDown(ev) {
+      if (destroyed || !secretCombo.isAwaitingOk()) return;
+      var kc = ev && (ev.keyCode || ev.which);
+      if (kc === 13 || kc === 23) {
+        var r = secretCombo.push('ok');
+        if (r && r.matched && ev && typeof ev.preventDefault === 'function') {
+          ev.preventDefault();
+          if (typeof ev.stopPropagation === 'function') ev.stopPropagation();
+        }
+      }
+    }
+
+    function bindTvFocus(el) {
+      if (!el || typeof el.on !== 'function') return el;
+      el.on('hover:focus', function () {
+        try {
+          if (scroll && typeof scroll.update === 'function') scroll.update(el, true);
+        } catch (e) {}
+        scrollIntoViewSafe(el);
+      });
+      return el;
+    }
+
+    function wrapAction(fn) {
+      return function () {
+        if (secretCombo.isAwaitingOk()) {
+          var r = secretCombo.push('ok');
+          if (r && r.matched) return;
+        }
+        return fn.apply(this, arguments);
+      };
     }
 
     function syncController(focusFirst) {
@@ -9061,30 +8687,25 @@
         barEl.append(btnSources);
       }
 
-      var btnRetry = $('<div class="bb5-btn bb5-btn--primary selector"></div>').text(tr('btn_retry'));
-      btnRetry.on('hover:enter click', function () { startSearch(true); });
+      var btnRetry = bindTvFocus($('<div class="bb5-btn bb5-btn--primary selector"></div>').text(tr('btn_retry')));
+      btnRetry.on('hover:enter click', wrapAction(function () { startSearch(true); }));
       barEl.append(btnRetry);
 
-      if (BB.Diagnostics) {
-        var btnDiag = $('<div class="bb5-btn selector"></div>').text(tr('btn_diag'));
-        btnDiag.on('hover:enter click', function () { BB.Diagnostics.openModal(); });
-        barEl.append(btnDiag);
-      }
-
       if (BB.PluginDiscovery) {
-        var btnPlugins = $('<div class="bb5-btn selector"></div>').text(tr('btn_plugins'));
-        btnPlugins.on('hover:enter click', function () { openPluginsModal(); });
+        var btnPlugins = bindTvFocus($('<div class="bb5-btn selector"></div>').text(tr('btn_plugins')));
+        btnPlugins.on('hover:enter click', wrapAction(function () { openPluginsModal(); }));
         barEl.append(btnPlugins);
       }
 
-      var btnSettings = $('<div class="bb5-btn selector"></div>').text(tr('btn_settings'));
-      btnSettings.on('hover:enter click', function () {
+      var btnSettings = bindTvFocus($('<div class="bb5-btn selector"></div>').text(tr('btn_settings')));
+      btnSettings.on('hover:enter click', wrapAction(function () {
         openSettingsModal(function () {
           renderAllVisible();
           syncController(false);
         });
-      });
+      }));
       barEl.append(btnSettings);
+      barEl.find('.selector').each(function () { bindTvFocus($(this)); });
     }
 
     function renderSourcesDrawer() {
@@ -9182,14 +8803,15 @@
                   '<div class="bb5-folder__meta">' + folder.seasonCount + ' ' + BB.Utils.escapeHtml(tr('seasons_short')) + ' · ' + folder.episodeCount + ' ' + BB.Utils.escapeHtml(tr('episodes_short')) + '</div>' +
                 '</div>'
               );
-              fEl.on('hover:enter click', function () {
+              bindTvFocus(fEl);
+              fEl.on('hover:enter click', wrapAction(function () {
                 seriesNav.level = 'seasons';
                 seriesNav.sourceId = folder.sourceId;
                 seriesNav.season = null;
                 seriesNav.episode = null;
                 renderAllVisible();
                 syncController(true);
-              });
+              }));
               gridEl.append(fEl);
             })(folders[fi]);
           }
@@ -9218,13 +8840,14 @@
                   '<div class="bb5-folder__meta">' + sNode.episodeCount + ' ' + BB.Utils.escapeHtml(tr('episodes_short')) + '</div>' +
                 '</div>'
               );
-              sEl.on('hover:enter click', function () {
+              bindTvFocus(sEl);
+              sEl.on('hover:enter click', wrapAction(function () {
                 seriesNav.level = 'episodes';
                 seriesNav.season = sNode.season;
                 seriesNav.episode = null;
                 renderAllVisible();
                 syncController(true);
-              });
+              }));
               gridEl.append(sEl);
             })(srcSeasons[si]);
           }
@@ -9266,14 +8889,15 @@
                   '</div>' +
                 '</div>'
               );
-              cEl.on('hover:enter click', function () {
+              bindTvFocus(cEl);
+              cEl.on('hover:enter click', wrapAction(function () {
                 seriesNav.level = 'variants';
                 seriesNav.episode = epNode.episode;
                 activeFilter.quality = 'all';
                 activeFilter.voice = 'all';
                 renderAllVisible();
                 syncController(true);
-              });
+              }));
               gridEl.append(cEl);
             })(epList[ei]);
           }
@@ -9301,7 +8925,8 @@
                 '<span class="bb5-btn bb5-btn--primary">' + BB.Utils.escapeHtml(qLabelText) + '</span>' +
               '</div>'
             );
-            row.on('hover:enter click', function () {
+            bindTvFocus(row);
+            row.on('hover:enter click', wrapAction(function () {
               if (root.Lampa && root.Lampa.Noty) {
                 root.Lampa.Noty.show(tr('launching') + ': ' + vItem.sourceName + ' (' + qLabelText + ')');
               }
@@ -9310,7 +8935,7 @@
                   root.Lampa.Noty.show(tr('play_error') + ': ' + (err && err.message || 'unknown'));
                 }
               });
-            });
+            }));
             varListEl.append(row);
           })(variants[vi]);
         }
@@ -9352,7 +8977,8 @@
             '</div>'
           );
 
-          cardEl.on('hover:enter click', function () {
+          bindTvFocus(cardEl);
+          cardEl.on('hover:enter click', wrapAction(function () {
             if (root.Lampa && root.Lampa.Noty) {
               root.Lampa.Noty.show(tr('launching') + ': ' + item.sourceName + ' (' + item.quality + ')');
             }
@@ -9361,7 +8987,7 @@
                 root.Lampa.Noty.show(tr('play_error') + ': ' + (err && err.message || 'unknown'));
               }
             });
-          });
+          }));
 
           gridEl.append(cardEl);
         })(filtered[j]);
@@ -9418,34 +9044,47 @@
 
     this.start = function () {
       if (!session) startSearch(false);
+      if (typeof root.addEventListener === 'function') {
+        try { root.removeEventListener('keydown', onGlobalKeyDown, true); } catch (e0) {}
+        try { root.addEventListener('keydown', onGlobalKeyDown, true); } catch (e1) {}
+      }
       root.Lampa.Controller.add('content', {
         toggle: function () {
           root.Lampa.Controller.collectionSet(scroll.render());
           root.Lampa.Controller.collectionFocus(false, scroll.render());
         },
         left: function () {
+          secretCombo.push('left');
           if (root.Navigator && root.Navigator.canmove('left')) root.Navigator.move('left');
-          else root.Lampa.Controller.toggle('menu');
+          else if (!secretCombo.isArmed()) root.Lampa.Controller.toggle('menu');
         },
-        right: function () { if (root.Navigator) root.Navigator.move('right'); },
+        right: function () {
+          secretCombo.push('right');
+          if (root.Navigator && root.Navigator.canmove('right')) root.Navigator.move('right');
+        },
         up: function () {
+          secretCombo.push('up');
           if (root.Navigator && root.Navigator.canmove('up')) root.Navigator.move('up');
-          else root.Lampa.Controller.toggle('head');
+          else if (!secretCombo.isArmed()) root.Lampa.Controller.toggle('head');
         },
-        down: function () { if (root.Navigator) root.Navigator.move('down'); },
+        down: function () {
+          secretCombo.push('down');
+          if (root.Navigator && root.Navigator.canmove('down')) root.Navigator.move('down');
+        },
         back: function () {
           if (session && session.query && session.query.isSerial && stepBackSeries()) {
+            secretCombo.reset();
             return;
           }
           if (sourcesDrawerOpen) {
+            secretCombo.reset();
             sourcesDrawerOpen = false;
             renderBar();
             renderSourcesDrawer();
             syncController(false);
             return;
           }
-          if (session) session.cancel();
-          root.Lampa.Activity.backward();
+          secretCombo.push('back');
         }
       });
       root.Lampa.Controller.toggle('content');
@@ -9456,6 +9095,10 @@
     this.render = function () { return scroll.render(); };
     this.destroy = function () {
       destroyed = true;
+      secretCombo.destroy();
+      if (typeof root.removeEventListener === 'function') {
+        try { root.removeEventListener('keydown', onGlobalKeyDown, true); } catch (e) {}
+      }
       if (session) session.cancel();
       scroll.destroy();
     };
@@ -9596,48 +9239,65 @@
   function openAddManualSourceModal() {
     if (!root.Lampa || !root.Lampa.Modal || !root.$ || !BB.ManualSources) return;
     var $ = root.$;
-    var wrap = $("<div class=\"bb5-set-wrap\"></div>");
+    var wrap = $('<div class="bb5-set-wrap"></div>');
+    var manValues = { name: '', url: '', cfg: '' };
     var form = $(
-      "<div class=\"bb5-set-card\">" +
-        "<div class=\"bb5-set-head\">" + BB.Utils.escapeHtml(tr("btn_add_source")) + "</div>" +
-        "<div style=\"display:flex;flex-direction:column;gap:8px;\">" +
-          "<input type=\"text\" class=\"bb5-man-name\" placeholder=\"Название источника (например, MyAdapter)\" style=\"padding:8px 10px;border-radius:6px;border:1px solid rgba(96,165,250,.35);background:#0b1224;color:#f8fafc;\" />" +
-          "<input type=\"text\" class=\"bb5-man-url\" placeholder=\"HTTPS URL JS-адаптера (https://.../adapter.js)\" style=\"padding:8px 10px;border-radius:6px;border:1px solid rgba(96,165,250,.35);background:#0b1224;color:#f8fafc;\" />" +
-          "<input type=\"text\" class=\"bb5-man-cfg\" placeholder=\"Опционально: JSON конфигурации (например, {\"lang\":\"ru\"})\" style=\"padding:8px 10px;border-radius:6px;border:1px solid rgba(96,165,250,.22);background:#0b1224;color:#f8fafc;\" />" +
-          "<div class=\"bb5-man-status\" style=\"font-size:.86em;color:#93c5fd;min-height:1.4em;\"></div>" +
-          "<div class=\"bb5-bar\" style=\"margin:2px 0 0;\">" +
-            "<div class=\"bb5-btn bb5-btn--primary selector bb5-man-submit\">" + BB.Utils.escapeHtml(tr("btn_check") + " & " + tr("btn_add_source")) + "</div>" +
-          "</div>" +
-        "</div>" +
-      "</div>"
+      '<div class="bb5-set-card">' +
+        '<div class="bb5-set-head">' + BB.Utils.escapeHtml(tr('btn_add_source')) + '</div>' +
+        '<div style="display:flex;flex-direction:column;gap:8px;">' +
+          '<div class="bb5-var-row selector bb5-man-name-row"><span>Название источника</span><span class="bb5-set-val bb5-man-name-val">Не задано</span></div>' +
+          '<div class="bb5-var-row selector bb5-man-url-row"><span>URL адаптера (HTTPS)</span><span class="bb5-set-val bb5-man-url-val">Не задано</span></div>' +
+          '<div class="bb5-var-row selector bb5-man-cfg-row"><span>JSON конфигурации</span><span class="bb5-set-val bb5-man-cfg-val">{}</span></div>' +
+          '<div class="bb5-man-status" style="font-size:.86em;color:#93c5fd;min-height:1.4em;"></div>' +
+          '<div class="bb5-bar" style="margin:2px 0 0;">' +
+            '<div class="bb5-btn bb5-btn--primary selector bb5-man-submit">' + BB.Utils.escapeHtml(tr('btn_check') + ' & ' + tr('btn_add_source')) + '</div>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
     );
     wrap.append(form);
 
-    form.find(".bb5-man-submit").on("hover:enter click", function () {
-      var name = BB.Utils.trim(form.find(".bb5-man-name").val() || "");
-      var url = BB.Utils.trim(form.find(".bb5-man-url").val() || "");
-      var cfgRaw = BB.Utils.trim(form.find(".bb5-man-cfg").val() || "");
+    function editField(title, key, valSel) {
+      if (root.Lampa && root.Lampa.Input && typeof root.Lampa.Input.edit === 'function') {
+        root.Lampa.Input.edit({ title: title, value: manValues[key], free: true, nosave: true }, function (v) {
+          manValues[key] = BB.Utils.trim(v || '');
+          form.find(valSel).text(manValues[key] || (key === 'cfg' ? '{}' : 'Не задано'));
+        });
+      } else if (typeof root.prompt === 'function') {
+        var pv = root.prompt(title, manValues[key]);
+        if (pv !== null) {
+          manValues[key] = BB.Utils.trim(pv);
+          form.find(valSel).text(manValues[key] || (key === 'cfg' ? '{}' : 'Не задано'));
+        }
+      }
+    }
+
+    form.find('.bb5-man-name-row').on('hover:enter click', function () { editField('Название источника', 'name', '.bb5-man-name-val'); });
+    form.find('.bb5-man-url-row').on('hover:enter click', function () { editField('HTTPS URL JS-адаптера', 'url', '.bb5-man-url-val'); });
+    form.find('.bb5-man-cfg-row').on('hover:enter click', function () { editField('JSON конфигурации (опционально)', 'cfg', '.bb5-man-cfg-val'); });
+
+    form.find('.bb5-man-submit').on('hover:enter click', function () {
       var cfgObj = {};
-      if (cfgRaw) {
-        try { cfgObj = JSON.parse(cfgRaw); } catch (e) {
-          form.find(".bb5-man-status").text("Ошибка JSON конфигурации: " + e.message);
+      if (manValues.cfg) {
+        try { cfgObj = JSON.parse(manValues.cfg); } catch (e) {
+          form.find('.bb5-man-status').text('Ошибка JSON конфигурации: ' + e.message);
           return;
         }
       }
-      form.find(".bb5-man-status").text("Выполняется 7-этапная проверка адаптера...");
-      BB.ManualSources.addAndVerify({ name: name, url: url, config: cfgObj }, function (rep) {
-        form.find(".bb5-man-status").text(rep.message || (rep.ok ? "Добавлено" : "Отклонено"));
+      form.find('.bb5-man-status').text('Выполняется 7-этапная проверка адаптера...');
+      BB.ManualSources.addAndVerify({ name: manValues.name, url: manValues.url, config: cfgObj }, function (rep) {
+        form.find('.bb5-man-status').text(rep.message || (rep.ok ? 'Добавлено' : 'Отклонено'));
         if (root.Lampa && root.Lampa.Noty) root.Lampa.Noty.show(rep.message);
       });
     });
 
     root.Lampa.Modal.open({
-      title: tr("btn_add_source"),
+      title: tr('btn_add_source'),
       html: wrap,
-      size: "medium",
+      size: 'medium',
       onBack: function () {
         root.Lampa.Modal.close();
-        if (root.Lampa.Controller) root.Lampa.Controller.toggle("content");
+        if (root.Lampa.Controller) root.Lampa.Controller.toggle('content');
       }
     });
   }
@@ -9735,23 +9395,7 @@
       root.Lampa.Modal.close();
       openSourcesToggleModal();
     });
-    var bCreateAd = $("<div class=\"bb5-btn selector\"></div>").text(tr("btn_create_adapters"));
-    bCreateAd.on("hover:enter click", function () {
-      if (!BB.HybridAdapterEngine) return;
-      var res = BB.HybridAdapterEngine.buildAdaptersForCompatible();
-      if (root.Lampa && root.Lampa.Noty) root.Lampa.Noty.show("Создано адаптеров: " + res.created.length);
-      root.Lampa.Modal.close();
-      openPluginsModal();
-    });
-    var bUpdateAd = $("<div class=\"bb5-btn selector\"></div>").text(tr("btn_update_adapters"));
-    bUpdateAd.on("hover:enter click", function () {
-      if (!BB.HybridAdapterEngine) return;
-      var res = BB.HybridAdapterEngine.updateAllAdapters();
-      if (root.Lampa && root.Lampa.Noty) root.Lampa.Noty.show("Обновлено адаптеров: " + res.updated.length);
-      root.Lampa.Modal.close();
-      openPluginsModal();
-    });
-    sBar.append(bScan).append(bCreateAd).append(bUpdateAd).append(bVerify).append(bAdd).append(bManage);
+    sBar.append(bScan).append(bVerify).append(bAdd).append(bManage);
     wrap.append(topCard);
 
     if (!list.length) {
@@ -9941,14 +9585,7 @@
       onChange: function () { openSourcesToggleModal(); }
     });
 
-    if (BB.Diagnostics) {
-      api.addParam({
-        component: compId,
-        param: { type: 'button' },
-        field: { name: tr('btn_diag'), description: 'Полный отчёт по источникам (без секретов)' },
-        onChange: function () { BB.Diagnostics.openModal(); }
-      });
-    }
+    // Diagnostics is hidden from normal UI and opened via the secret TV-remote combination.
   }
 
   var cardButtonHooked = false;
@@ -10005,6 +9642,7 @@
     QUALITY_OPTIONS: QUALITY_OPTIONS,
     SOURCE_COLORS: SOURCE_COLORS,
     formatSE: formatSE,
+    createSecretComboDetector: createSecretComboDetector,
     filterAndSortItems: filterAndSortItems,
     getVoicesForCurrentSelection: getVoicesForCurrentSelection,
     getDistinctSortedNumbers: getDistinctSortedNumbers,
@@ -10057,9 +9695,6 @@
       bootState.restored = true;
       if (BB.PluginConnector && typeof BB.PluginConnector.restoreSaved === 'function') {
         try { BB.PluginConnector.restoreSaved(); } catch (e0) {}
-      }
-      if (BB.AutoAdapterFactory && typeof BB.AutoAdapterFactory.restoreSaved === 'function') {
-        try { BB.AutoAdapterFactory.restoreSaved(); } catch (e0b) {}
       }
     }
 
