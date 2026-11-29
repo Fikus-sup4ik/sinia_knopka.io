@@ -8370,6 +8370,19 @@
       return state.notyOrig.apply(this, arguments);
     };
     N.show = state.notyWrapper;
+    // Lampac calls setTimeout(Lampa.Select.close, 10) after a filter choice; with no Select open
+    // Lampa throws "Cannot read properties of undefined (reading 'onBack')" (seen live). While
+    // hidden windows search, close() runs only when a Select is really open.
+    var Sel = L().Select;
+    if (Sel && typeof Sel.close === 'function' && !state.selCloseOrig) {
+      state.selCloseOrig = Sel.close;
+      state.selCloseWrapper = function () {
+        var open = root.document && root.document.body && /selectbox--open/.test(root.document.body.className || '');
+        if (!open && state.searching > 0) return;
+        return state.selCloseOrig.apply(this, arguments);
+      };
+      Sel.close = state.selCloseWrapper;
+    }
   }
   function endNotyGuard() {
     var N = L().Noty;
@@ -8377,6 +8390,14 @@
       if (N.show === state.notyWrapper) N.show = state.notyOrig;
       state.notyOrig = null;
       state.notyWrapper = null;
+    }
+    var Sel = L().Select;
+    if (state.searching === 0 && state.selCloseOrig) {
+      // late setTimeout(Select.close) calls of the last windows still land in the wrapper
+      var orig = state.selCloseOrig, wrap = state.selCloseWrapper;
+      state.selCloseOrig = null;
+      state.selCloseWrapper = null;
+      setTimeout(function () { if (Sel && Sel.close === wrap) Sel.close = orig; }, 200);
     }
   }
 
@@ -8615,7 +8636,9 @@
       var isFolder = !!(json && (json.method === 'link' || json.similar)) ||
         $el.find('svg[viewBox="0 0 128 112"]').length > 0 || /folder/i.test(el.className || '');
       var prestige = /online-prestige/.test(el.className || '');
-      out.push({ el: el, json: json, title: title, qText: qText, info: info, folder: isFolder, prestige: prestige, error: !isFolder && ERROR_ROW_RE.test(title) });
+      // Lampac series rows: <div class="online-prestige__episode-number">01</div> (seen live)
+      var epNum = parseInt(textOf($el, '[class*="episode-number"]'), 10) || 0;
+      out.push({ el: el, json: json, title: title, qText: qText, info: info, epNum: epNum, folder: isFolder, prestige: prestige, error: !isFolder && ERROR_ROW_RE.test(title) });
     });
     return out;
   }
@@ -8657,6 +8680,11 @@
   }
 
   // The balancer the window really shows (its own sort list) wins over the one we asked for
+  function filterTitle(win, stype) {
+    var sel = selectedOf(filterGroup(win, stype));
+    return sel ? String(sel.title || '').replace(/\s+/g, ' ').trim() : '';
+  }
+
   function balancerTitleOf(win) {
     var sel = sortSelected(win);
     if (sel) return cleanBalancerTitle(sel.title || sel.source);
@@ -8707,6 +8735,8 @@
     var hint = ROW_HINTS[win.params && win.params.component] || {};
     var voice = json.translate || json.voice_name || '';
     if (!voice && hint.voiceFromWindow) voice = windowVoice(win, hint);
+    // Series: the voice chosen in the plugin's own filter applies to every episode row
+    if (!voice && isSerial) voice = win.voice || filterTitle(win, 'voice');
     // Movie rows of Online Mod / Lampac: the row title IS the translation ("Многоголосый",
     // "Дубляж [Rus, 4K, SDR]" seen live), unless it is just the film title or a bare quality
     if (!voice && !isSerial && hint.titleIsVoice !== false && row.title && !isFilmTitle(row.title, query) && !/^\s*(?:\d{3,4}\s*p|4k|uhd)\s*$/i.test(row.title)) {
@@ -8726,11 +8756,11 @@
     var season = null, episode = null;
     if (isSerial) {
       season = Number(json.s || json.season || 0) || null;
-      episode = Number(json.e || json.episode || 0) || null;
+      episode = Number(json.e || json.episode || 0) || row.epNum || null;
       var t = row.title + ' ' + row.info + ' ' + row.qText;
       if (!episode) { var em = /(?:серия|серія|episode|эпизод|епізод|ep\.?)\s*(\d{1,4})|(\d{1,4})\s*(?:серия|серія|эпизод|епізод)|\bs\d{1,3}\s*[\/:]?\s*e\s*(\d{1,4})/i.exec(t); if (em) episode = Number(em[1] || em[2] || em[3]); }
       if (!season) { var sm = /(?:сезон|season)\s*(\d{1,3})|(\d{1,3})\s*сезон|\bs(\d{1,3})\s*[\/:]?\s*e\s*\d/i.exec(t); if (sm) season = Number(sm[1] || sm[2] || sm[3]); }
-      if (!season) season = win.season || Number(query.season || 0) || 1;
+      if (!season) { var fs = /(\d{1,3})/.exec(filterTitle(win, 'season')); season = win.season || (fs ? Number(fs[1]) : 0) || Number(query.season || 0) || 1; }
     }
 
     var bal = balancerTitleOf(win);
@@ -8979,7 +9009,7 @@
             if (grp && grp.items.length > sel.index && w.filter && typeof w.filter.onSelect === 'function') {
               clearInterval(poll);
               if (sel.stype === 'season') { var sn = /(\d{1,3})/.exec(String(sel.title)); w.season = sn ? Number(sn[1]) : (sel.index + 1); }
-              if (sel.stype === 'voice') w.voice = cleanVoice(sel.title);
+              if (sel.stype === 'voice') w.voice = String(sel.title || '').replace(/\s+/g, ' ').trim();
               w.lastChange = now();
               try { withPatches(controllerPatches(null), function () { w.filter.onSelect('filter', grp, grp.items[sel.index]); }); } catch (eF) { log(plugin.name + ': filter error ' + (eF && eF.message)); }
               start();
