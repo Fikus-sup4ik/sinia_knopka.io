@@ -116,8 +116,13 @@
       var name = String(p.name || p.component || 'plugin').replace(/<[^>]*>/g, '');
       var clean = name.replace(/\s+-\s+[\d.]+$/, '').trim() || name;
       if (p.component && p.component === BB.COMPONENT_ID) continue;
-      if (EXCLUDE_NAME_RE.test(name) || EXCLUDE_NAME_RE.test(String(p.component || ''))) {
-        skipped.push(clean + ': не источник фильмов или выключен в BLUE-BUTTON');
+      var both = name + ' ' + String(p.component || '');
+      if (EXCLUDE_NAME_RE.test(both)) {
+        var why = /lumio|nexusonline/i.test(both) ? 'выключен владельцем (не трогаем)'
+          : /blacklist|content_hiding|hide|скры|прихов/i.test(both) ? 'не источник: скрывает карточки, вызов изменил бы чёрный список'
+          : /sisi|xsena|adult|18\+|porn|xxx/i.test(both) ? 'взрослый контент — не ищем'
+          : 'не источник фильмов (IPTV/спорт/трейлеры/сообщество)';
+        skipped.push(clean + ': ' + why);
         continue;
       }
       if (typeof p.onContextLauch !== 'function') {
@@ -580,7 +585,9 @@
       var t = String(jq()(this).text() || '').replace(/\s+/g, ' ').trim();
       if (t && parts.indexOf(t) === -1) parts.push(t);
     });
-    var text = parts.join(' — ');
+    // Lampac's own countdown ("Источник будет переключен автоматически через 4 секунд.") never
+    // runs in a hidden window (it checks Activity.active()), so it is not shown as a reason
+    var text = parts.join(' — ').replace(/\s*—?\s*Источник будет переключен[^.]*\.?/i, '').replace(/\s*—?\s*Джерело буде[^.]*\.?/i, '').trim();
     if (!text && $r.find('.broadcast__scan').length) return '';
     return text.substr(0, 200);
   }
