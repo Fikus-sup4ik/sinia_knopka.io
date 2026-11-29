@@ -4,9 +4,10 @@
 
 ## Как устроена работа
 - Репозиторий: `C:\Users\Administrator\Documents\sinia_knopka.io` (склонирован с GitHub, ветка `harvest-2.7.1`, main не трогаем).
-- В репозитории только бандл, `src/` нет. Модуль PluginHarvest правится в `src_harvest_2_7_1.js`
+- В репозитории был только бандл. Модуль PluginHarvest теперь лежит в `src/discovery/plugin_harvest.js`
   и вставляется в бандл командой:
-  `node tools/splice_module.js blue_button_next_2_4_0_full_2.js src/discovery/plugin_harvest.js src_harvest_2_7_1.js`
+  `node tools/splice_module.js blue_button_next_2_4_0_full_2.js src/discovery/plugin_harvest.js src/discovery/plugin_harvest.js`
+- Все тесты: `bash tests/run_all.sh` (Git Bash: `"C:\Program Files\Git\bin\bash.exe" tests/run_all.sh`).
 - ES5-проверка: `node tests/check_es5.js blue_button_next_2_4_0_full_2.js`
 - Живой тест: Lampa Desktop запущена с `--remote-debugging-port=9222`; скрипт
   `scratchpad/serve_local.js` (CDP Fetch) подменяет загрузку бандла с github.io на локальный файл —
@@ -42,10 +43,16 @@
   online_choice_eneyida, online_choice_cdnvideohub) удалены — их до теста не было.
 - CDNVideoHub (и в Онлайн Мод, и в Cinema) сам отвечает «Не удалось извлечь ссылку» — проблема источника.
 
+11. Сериал: сезон/озвучка из фильтра окна, номер серии Lampac из `.online-prestige__episode-number` — вживую ок
+    (FilmUA/Cinema s4 e1..8 «Дубляж [Dragon Money Studio]», Онлайн Мод s1..s4).
+12. «Ведьмак» через экран BLUE-BUTTON: Онлайн Мод → Сезон 1 → Серия 1 → «Онлайн Мод [Filmix]» → реальное видео
+    s01e01 играет (720x405). Назад → BLUE-BUTTON, пульт `content`.
+13. Retry: 15/15 старых окон уничтожены сразу, новый поиск без пересечений. Выход с экрана: окон 0, обёртки сняты.
+14. Диагностика открывается комбинацией с пульта, раздел HARVEST: по плагину кол-во вариантов, причины пустых, пропущенные.
+15. Тесты: tests/run_all.sh (ES5 бандла и модуля, самотест ES5-проверки, синхронность модуля, 19 юнит-тестов) — все проходят.
+    Тест нашёл ошибку `\b` после кириллицы (VIEWED_RE и др.) — исправлено.
+
 ## Дальше
-- [ ] Сериал: сезон/озвучка из фильтра окна, номер серии Lampac из `.online-prestige__episode-number` (код написан, проверить).
-- [ ] Select.close-обёртка (ошибки 'onBack' от Lampac) — проверить.
-- [ ] Ведьмак через экран BLUE-BUTTON + запуск серии Онлайн Мод [Filmix] вживую.
-- [ ] Retry закрывает старые окна; закрытие экрана уничтожает окна (проверить вживую).
-- [ ] Тесты (tests/run_all.sh нет — создать), CHANGELOG.md, docs, переместить модуль в src/discovery/.
+- [ ] CHANGELOG.md, docs/PLUGIN_HARVEST.md.
+- [ ] Финальный живой прогон «Начало» + «Ведьмак» на последнем бандле.
 - [ ] Вернуть Lampa без debug-порта, финальный коммит, отчёт.

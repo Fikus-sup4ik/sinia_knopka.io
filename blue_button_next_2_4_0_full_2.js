@@ -8594,7 +8594,8 @@
 
   var QUALITY_RE = /\b(2160|1440|1080|720|576|480|360)\s*[pр]?\b|\b4k\b|\buhd\b/i;
   var QUALITY_RE_G = /\b(2160|1440|1080|720|576|480|360)\s*[pр]?\b|\b4k\b|\buhd\b/gi;
-  var VIEWED_RE = /\s*\/?\s*(?:просмотрено|переглянуто|viewed|watched)\b.*$/i;
+  // no \b here: in JS \b does not see Cyrillic letters as word characters
+  var VIEWED_RE = /\s*\/?\s*(?:просмотрено|переглянуто|viewed|watched)(?![а-яёa-z]).*$/i;
   var ERROR_ROW_RE = /заблокирован|правообладател|недоступн|не\s*найден|ничего\s*не\s*найдено|нічого\s*не\s*знайдено|ошибка|помилка|blocked|unavailable|not\s*found/i;
   var AUTH_RE = /аккаунт|акаунт|увійдіть|войдите|авториз|вход|увійти|login|sign\s*in|реєстрац|регистрац|підписк|подписк/i;
   var SKIP_ROW_SEL = '.explorer__files-head, .explorer__left, .explorer-card, .filter, .torrent-filter, .head, .menu, .empty, .online-empty, .online-prestige-watched, .simple-button, [class*="__filter"], [class*="__tabs"], [class*="__login"], [class*="__actions"], [class*="__empty"]';
@@ -8700,7 +8701,7 @@
 
   function cleanVoice(s) {
     return String(s || '').replace(VIEWED_RE, '').replace(/\bid:\s*\d+/gi, '').replace(QUALITY_RE_G, '').replace(/\s*~\s*/g, ' ')
-      .replace(/\b(?:hdr|sdr|hevc|h\.?265|h\.?264|avc|web-?dl|bdrip|ts|camrip|\d+(?:[.,]\d+)?\s*(?:gb|гб|mb|мб))\b/gi, '')
+      .replace(/\b(?:hdr|sdr|hevc|h\.?265|h\.?264|avc|web-?dl|bdrip|ts|camrip|\d+(?:[.,]\d+)?\s*(?:gb|гб|mb|мб))(?![a-zа-яё0-9])/gi, '')
       .replace(/^[\s\/|•·●,-]+|[\s\/|•·●,-]+$/g, '').replace(/\s{2,}/g, ' ').trim();
   }
 
@@ -8754,7 +8755,7 @@
       var vs = [];
       for (var i = 0; i < parts.length; i++) {
         var pt = cleanVoice(parts[i]);
-        if (pt && pt.length > 1 && !/^\d+$/.test(pt) && !/^(?:серия|серія|сезон|episode|season|s\d+|e\d+)\b/i.test(pt) && !/\b(19|20)\d{2}\b/.test(pt) && vs.indexOf(pt) === -1) vs.push(pt);
+        if (pt && pt.length > 1 && !/^\d+$/.test(pt) && !/^(?:серия|серія|сезон|episode|season|s\d+|e\d+)(?![a-zа-яё])/i.test(pt) && !/\b(19|20)\d{2}\b/.test(pt) && vs.indexOf(pt) === -1) vs.push(pt);
       }
       voice = vs.join(', ');
     }
@@ -9173,6 +9174,7 @@
     _maxQuality: maxQuality,
     _cleanVoice: cleanVoice,
     _isLampacCtor: isLampacCtor,
+    _internals: { ensureGuard: ensureGuard, restoreStorage: restoreStorage, dropGuard: dropGuard, snapshotLampac: snapshotLampac, isFilmTitle: isFilmTitle, makePool: makePool },
     _state: state
   };
 })(typeof window !== 'undefined' ? window : global);
