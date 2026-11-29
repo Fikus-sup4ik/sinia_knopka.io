@@ -1,0 +1,1070 @@
+// ==================== MODULE: src/discovery/plugin_harvest.js ====================
+/*
+ * BLUE-BUTTON NEXT 2.7.1 — Harvest results of installed online plugins into the common list
+ * Strict ES5.
+ *
+ * Approved by the owner on 2026-11-29 ("собрать их результаты в общий список"): the code of
+ * installed video plugins is RUN (Lampa already runs it when the plugin is enabled), but in a
+ * hidden window that is never shown and never takes the remote/keyboard.
+ *
+ * Facts this module relies on (checked in Lampa Desktop 1.8.0 / lampa.mx 3.4.8, 2026-11-29):
+ *  - Online Mod (nb557, component 'online_mod') reads the balancer in its constructor from
+ *    Storage.get('online_mod_balanser') / Storage.cache('online_mod_last_balanser')[movie.id]
+ *    and searches in create(). 2.7.0 switched balancers with filter.onSelect('sort') — the first
+ *    search was still running in the same window, so its rows leaked into the other balancer
+ *    (AniLibria window showed CDNVideoHub rows). 2.7.1 builds each balancer window with that
+ *    balancer already chosen (Storage reads patched only while the constructor runs).
+ *  - Lampac clones (FilmUA 'lampackinohub', Cinema 'cinema_online') read the balancer later,
+ *    asynchronously, from Storage.cache('online_last_balanser')[movie.id] and then write
+ *    Storage.set('active_balanser', name). Both plugins share these keys, so their windows are
+ *    started one by one through a global gate: preset key -> create -> wait for active_balanser.
+ *  - Lampac rows: .online-prestige--full (title, __info, __quality); .online-prestige-watched is
+ *    the "history" row, not a variant. Errors: .online-empty__title / __time (accsdb message).
+ *  - UAFresh (UAKino ofresh, component 'uakino_online') has no Manifest entry: it adds a button
+ *    to the card and pushes {url:'', title:'UAFresh', component:'uakino_online', movie, page:1}.
+ *    Rows: .uakino-online__item (__title, __info), data in $(row).data('item').
+ *  - 'blacklist_add' (content_hiding_context) is type 'video' with onContextLauch that toggles
+ *    the card in the blacklist: it is NOT a source and must never be called.
+ *  - ZORIO (IPTV catalog) and KinoBaza (catalog/trailers) have no onContextLauch: not sources.
+ */
+(function (root) {
+  'use strict';
+  var BB = root.BB8 = root.BB8 || {};
+
+  var EXCLUDE_NAME_RE = /iptv|спорт|sport|torrent|торрент|трейлер|trailer|youtube|community|watch\s*together|радио|radio|blue[\s_-]*button|blacklist|content_hiding|hide|скры|прихов|lumio|nexusonline|sisi|xsena|adult|18\+|porn|xxx/i;
+  var RESTORE_KEY_RE = /balanser|balancer|_choice|choice_|_filter$|last_bls|clarification_search/i;
+  var MAX_EXTRA_BALANCERS = 8;      // other balancers of one plugin (Online Mod style)
+  var MAX_EXTRA_LAMPAC = 4;         // Lampac windows start one by one, keep it short
+  var MAX_WINDOWS_PER_PLUGIN = 24;  // all windows of one plugin in one search
+  var MAX_SEASONS = 12;
+  var MAX_VOICES = 6;
+  var CONCURRENCY = 4;              // hidden windows of one plugin open at the same time
+  var QUIET_MS = 1800;
+  var MIN_EMPTY_MS = 12000;         // "nothing found" only after this long without an error text
+  var FOLDER_FOLLOW_MAX = 2;
+  var LAMPAC_GATE_MS = 8000;
+
+  // Plugins that open from a card button instead of the Manifest (facts: see header)
+  var BUTTON_PLUGINS = [
+    { component: 'uakino_online', name: 'UAFresh (UAKino)', params: function (movie) {
+      return { url: '', title: 'UAFresh', component: 'uakino_online', movie: movie, page: 1 };
+    } }
+  ];
+
+  var state = {
+    seq: 0,
+    winSeq: 0,
+    rows: {},          // hid -> { el, win }
+    instances: [],     // live hidden windows (kept for playback until the next search)
+    pluginIds: {},     // adapterId -> plugin descriptor
+    searching: 0,
+    guard: null,       // Storage.set wrapper { orig, wrapper, before }
+    setHooks: [],
+    restoreTimer: null,
+    notyOrig: null,
+    notyWrapper: null,
+    gate: { busy: false, queue: [] },
+    gen: 0,
+    lampacOrig: null,  // raw 'online_last_balanser' before the first Lampac window
+    lampacForce: null, // { movieId, bal } while one Lampac window starts
+    summary: {},       // pluginId -> { name, items, windows, notes: [] }
+    skipped: [],
+    log: []
+  };
+
+  function L() { return root.Lampa || {}; }
+  function jq() { return root.jQuery || root.$; }
+  function now() { return Date.now(); }
+
+  function log(msg) {
+    state.log.push(new Date().toISOString().substr(11, 8) + ' ' + msg);
+    if (state.log.length > 160) state.log.shift();
+  }
+
+  function safeId(s) {
+    var id = String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').substr(0, 40);
+    if (id.length >= 3) return id;
+    var h = 0, str = String(s || '');
+    for (var i = 0; i < str.length; i++) { h = ((h << 5) - h + str.charCodeAt(i)) | 0; }
+    return (id ? id + '_' : 'p') + (h >>> 0).toString(36);
+  }
+
+  function getCtor(name) {
+    var Lm = L();
+    try { return Lm.Component && Lm.Component.get ? Lm.Component.get(name) : null; } catch (e) { return null; }
+  }
+
+  // Lampac family: balancer is read asynchronously from shared Storage keys (see header)
+  function isLampacCtor(Ctor) {
+    if (typeof Ctor !== 'function') return false;
+    var src = '';
+    try { src = Function.prototype.toString.call(Ctor); } catch (e) { return false; }
+    return src.indexOf('requestParams') !== -1 && src.indexOf('getChoice') !== -1 && src.indexOf('active_balanser') !== -1;
+  }
+
+  // ------------------------------------------------------------------ plugin list
+  function listVideoPlugins() {
+    var out = [];
+    var skipped = [];
+    var mp = L().Manifest && L().Manifest.plugins;
+    var arr = mp ? (Array.isArray(mp) ? mp : (typeof mp === 'object' ? objValues(mp) : [mp])) : [];
+    var seen = {};
+    var seenComp = {};
+    for (var i = 0; i < arr.length; i++) {
+      var p = arr[i];
+      if (!p || p.type !== 'video') continue;
+      var name = String(p.name || p.component || 'plugin').replace(/<[^>]*>/g, '');
+      var clean = name.replace(/\s+-\s+[\d.]+$/, '').trim() || name;
+      if (p.component && p.component === BB.COMPONENT_ID) continue;
+      if (EXCLUDE_NAME_RE.test(name) || EXCLUDE_NAME_RE.test(String(p.component || ''))) {
+        skipped.push(clean + ': не источник фильмов или выключен в BLUE-BUTTON');
+        continue;
+      }
+      if (typeof p.onContextLauch !== 'function') {
+        skipped.push(clean + ': нет поиска по карточке (каталог/IPTV)');
+        continue;
+      }
+      // a source must have a registered component; otherwise onContextLauch may do anything
+      if (!p.component || typeof getCtor(p.component) !== 'function') {
+        skipped.push(clean + ': компонент ' + (p.component || '?') + ' не зарегистрирован');
+        continue;
+      }
+      var dedupKey = String(p.component || '') + '|' + clean;
+      if (seen[dedupKey]) continue;
+      seen[dedupKey] = true;
+      seenComp[p.component] = true;
+      var id = 'harv_' + safeId(p.component || name);
+      if (seen[id]) id += '_' + i;
+      seen[id] = true;
+      out.push({ id: id, name: clean, entry: p, kind: 'manifest' });
+    }
+    for (var b = 0; b < BUTTON_PLUGINS.length; b++) {
+      var bp = BUTTON_PLUGINS[b];
+      if (seenComp[bp.component] || typeof getCtor(bp.component) !== 'function') continue;
+      out.push({ id: 'harv_' + safeId(bp.component), name: bp.name, entry: { component: bp.component }, kind: 'button', buildParams: bp.params });
+    }
+    state.skipped = skipped;
+    return out;
+  }
+
+  function objValues(o) { var r = []; for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) r.push(o[k]); return r; }
+
+  function isEnabled() { return BB.Storage.get('harvest_on', true) !== false; }
+
+  // ------------------------------------------------------------------ guarded calls
+  function withPatches(patches, fn) {
+    var saved = [];
+    var i;
+    for (i = 0; i < patches.length; i++) {
+      var p = patches[i];
+      if (!p.obj) continue;
+      saved.push({ obj: p.obj, key: p.key, val: p.obj[p.key] });
+      try { p.obj[p.key] = p.fn; } catch (e) {}
+    }
+    try { return fn(); }
+    finally {
+      for (i = saved.length - 1; i >= 0; i--) {
+        try { saved[i].obj[saved[i].key] = saved[i].val; } catch (e2) {}
+      }
+    }
+  }
+
+  function noop() {}
+
+  function controllerPatches(fakeActive) {
+    var Lm = L();
+    var list = [];
+    if (Lm.Controller) {
+      list.push({ obj: Lm.Controller, key: 'add', fn: noop });
+      list.push({ obj: Lm.Controller, key: 'toggle', fn: noop });
+      list.push({ obj: Lm.Controller, key: 'enable', fn: noop });
+      list.push({ obj: Lm.Controller, key: 'collectionSet', fn: noop });
+      list.push({ obj: Lm.Controller, key: 'collectionFocus', fn: noop });
+    }
+    if (Lm.Background) list.push({ obj: Lm.Background, key: 'immediately', fn: noop }, { obj: Lm.Background, key: 'change', fn: noop });
+    if (Lm.Activity) {
+      list.push({ obj: Lm.Activity, key: 'replace', fn: noop });
+      list.push({ obj: Lm.Activity, key: 'push', fn: noop });
+      if (fakeActive) list.push({ obj: Lm.Activity, key: 'active', fn: function () { return fakeActive; } });
+    }
+    if (Lm.Select) list.push({ obj: Lm.Select, key: 'show', fn: noop });
+    if (Lm.Modal) list.push({ obj: Lm.Modal, key: 'open', fn: noop });
+    return list;
+  }
+
+  // Storage reads of the balancer while a constructor runs (Online Mod style)
+  function balancerPatches(bal) {
+    var S = L().Storage;
+    if (!S || !bal) return [];
+    var oGet = S.get, oField = S.field, oCache = S.cache;
+    var isBalKey = function (n) { n = String(n || ''); return /(^|_)balanser$/.test(n) && !/active|last/.test(n) && !/^bb\d*_/.test(n); };
+    var list = [];
+    if (typeof oGet === 'function') list.push({ obj: S, key: 'get', fn: function (n) { if (isBalKey(n)) return bal; return oGet.apply(S, arguments); } });
+    if (typeof oField === 'function') list.push({ obj: S, key: 'field', fn: function (n) { if (/save_last_balanser/.test(String(n))) return false; if (isBalKey(n)) return bal; return oField.apply(S, arguments); } });
+    if (typeof oCache === 'function') list.push({ obj: S, key: 'cache', fn: function (n) { if (/last_balanser/.test(String(n))) return {}; return oCache.apply(S, arguments); } });
+    return list;
+  }
+
+  // ------------------------------------------------------------------ storage guard
+  // Keys the hidden windows change are put back when a search ends, again 1.5 s after any late
+  // write while BLUE-BUTTON is on screen, and finally when the windows are destroyed.
+  function ensureGuard() {
+    if (state.guard) return;
+    var S = L().Storage;
+    if (!S || typeof S.set !== 'function') return;
+    var g = { orig: S.set, before: {}, wrapper: null };
+    g.wrapper = function (name, value) {
+      var key = String(name);
+      var tracked = RESTORE_KEY_RE.test(key) && !/^bb\d*_/.test(key);
+      try {
+        if (tracked && !Object.prototype.hasOwnProperty.call(g.before, key) && (state.searching > 0 || state.instances.length)) {
+          g.before[key] = root.localStorage ? root.localStorage.getItem(key) : null;
+        }
+      } catch (e) {}
+      var r = g.orig.apply(this, arguments);
+      for (var h = 0; h < state.setHooks.length; h++) { try { state.setHooks[h](key, value); } catch (eH) {} }
+      if (tracked && state.searching === 0 && state.instances.length && bbOnScreen()) scheduleRestore();
+      return r;
+    };
+    S.set = g.wrapper;
+    // reads of the Lampac balancer key while a Lampac window starts (see forcedLastBalanser)
+    g.origCache = S.cache;
+    g.origGet = S.get;
+    if (typeof g.origCache === 'function') {
+      g.cacheWrapper = function (name) {
+        var r = g.origCache.apply(this, arguments);
+        return (state.lampacForce && String(name) === 'online_last_balanser') ? forcedLastBalanser(r) : r;
+      };
+      S.cache = g.cacheWrapper;
+    }
+    if (typeof g.origGet === 'function') {
+      g.getWrapper = function (name) {
+        var r = g.origGet.apply(this, arguments);
+        return (state.lampacForce && String(name) === 'online_last_balanser') ? forcedLastBalanser(r) : r;
+      };
+      S.get = g.getWrapper;
+    }
+    state.guard = g;
+  }
+
+  function bbOnScreen() {
+    try { var a = L().Activity.active(); return !!(a && a.component === BB.COMPONENT_ID); } catch (e) { return false; }
+  }
+
+  function scheduleRestore() {
+    clearTimeout(state.restoreTimer);
+    state.restoreTimer = setTimeout(restoreStorage, 1500);
+  }
+
+  function restoreStorage() {
+    var g = state.guard;
+    if (!g) return;
+    var S = L().Storage;
+    for (var k in g.before) {
+      if (!Object.prototype.hasOwnProperty.call(g.before, k)) continue;
+      try {
+        var cur = root.localStorage ? root.localStorage.getItem(k) : null;
+        if (cur === g.before[k]) continue;
+        if (g.before[k] === null) { if (root.localStorage) root.localStorage.removeItem(k); }
+        else {
+          var v = g.before[k];
+          try { v = JSON.parse(v); } catch (eP) {}
+          g.orig.call(S, k, v, true);
+        }
+      } catch (e2) {}
+    }
+  }
+
+  function dropGuard() {
+    clearTimeout(state.restoreTimer);
+    restoreStorage();
+    var g = state.guard;
+    state.guard = null;
+    state.lampacOrig = null;
+    state.lampacForce = null;
+    var S = L().Storage;
+    if (g && S && S.set === g.wrapper) S.set = g.orig;
+    if (g && S && g.cacheWrapper && S.cache === g.cacheWrapper) S.cache = g.origCache;
+    if (g && S && g.getWrapper && S.get === g.getWrapper) S.get = g.origGet;
+  }
+
+  // Noty toasts from hidden windows are collected, not shown
+  function beginNotyGuard() {
+    var N = L().Noty;
+    if (!N || state.notyOrig) return;
+    state.notyOrig = N.show;
+    state.notyWrapper = function (msg) {
+      if (state.searching > 0) { log('Noty: ' + String(msg).replace(/<[^>]*>/g, '').substr(0, 140)); return; }
+      return state.notyOrig.apply(this, arguments);
+    };
+    N.show = state.notyWrapper;
+  }
+  function endNotyGuard() {
+    var N = L().Noty;
+    if (N && state.notyOrig && state.searching === 0) {
+      if (N.show === state.notyWrapper) N.show = state.notyOrig;
+      state.notyOrig = null;
+      state.notyWrapper = null;
+    }
+  }
+
+  // ------------------------------------------------------------------ activity params
+  function launchParams(plugin, movie) {
+    if (plugin.kind === 'button') return [plugin.buildParams(movie)];
+    var Lm = L();
+    var pushes = [];
+    var selects = [];
+    var capture = function (params) { if (params && params.component) pushes.push(params); };
+    var patches = controllerPatches(null);
+    patches.push({ obj: Lm.Activity, key: 'push', fn: capture });
+    patches.push({ obj: Lm.Activity, key: 'replace', fn: capture });
+    if (Lm.Select) patches.push({ obj: Lm.Select, key: 'show', fn: function (p) { selects.push(p); } });
+    try {
+      withPatches(patches, function () { plugin.entry.onContextLauch(movie); });
+    } catch (e) {
+      log(plugin.name + ': onContextLauch error ' + (e && e.message));
+    }
+    if (!pushes.length && selects.length && selects[0] && Array.isArray(selects[0].items) && typeof selects[0].onSelect === 'function') {
+      var items = selects[0].items;
+      for (var i = 0; i < items.length && pushes.length < 4; i++) {
+        if (!items[i] || items[i].separator) continue;
+        try { withPatches(patches, function () { selects[0].onSelect(items[i]); }); } catch (e3) {}
+      }
+    }
+    return pushes;
+  }
+
+  // ------------------------------------------------------------------ hidden window
+  function makeFakeActivity(win) {
+    var $ = jq();
+    var slide = $ ? $('<div class="activity"><div class="activity__body"></div></div>') : null;
+    return {
+      loader: function (status) { win.loading = !!status; win.lastChange = now(); },
+      toggle: noop,
+      render: function (js) { return js && slide ? slide[0] : slide; },
+      refresh: noop,
+      canRefresh: function () { return false; },
+      needRefresh: noop,
+      is_started: false,
+      is_stopped: false,
+      component: null
+    };
+  }
+
+  function createWindow(params, opts) {
+    var Lm = L();
+    var o = opts || {};
+    var Ctor = getCtor(params.component);
+    if (typeof Ctor !== 'function') return null;
+    var win = { id: ++state.winSeq, params: params, loading: true, lastChange: now(), startedAt: now(), comp: null, filter: null, sort: [], filterItems: null, dead: false, balancerKey: o.balancer || '', balancerTitle: o.balancerTitle || '' };
+    var activity = makeFakeActivity(win);
+    win.activity = activity;
+    var fakeActive = { activity: activity, component: params.component, card: params.movie };
+
+    var FilterOrig = Lm.Filter;
+    var patches = controllerPatches(fakeActive).concat(balancerPatches(o.preBalancer));
+    if (typeof FilterOrig === 'function') {
+      patches.push({ obj: Lm, key: 'Filter', fn: function (obj) {
+        var f = new FilterOrig(obj);
+        if (!win.filter) {
+          win.filter = f;
+          var origSet = f.set;
+          f.set = function (type, items) {
+            if (type === 'sort' && Array.isArray(items)) win.sort = items.slice();
+            if (type === 'filter' && Array.isArray(items)) win.filterItems = items.slice();
+            win.lastChange = now();
+            return origSet.apply(this, arguments);
+          };
+        }
+        return f;
+      } });
+    }
+
+    try {
+      withPatches(patches, function () {
+        var comp = new Ctor(params);
+        comp.activity = activity;
+        activity.component = comp;
+        win.comp = comp;
+        comp.create();
+        try { win.root = jq()(comp.render(true)); } catch (eR) { win.root = null; }
+        if (typeof comp.initialize === 'function') comp.initialize();
+      });
+    } catch (e) {
+      log(params.component + ': create error ' + (e && e.message));
+      return null;
+    }
+    state.instances.push(win);
+    return win;
+  }
+
+  function destroyWindow(win) {
+    if (!win || win.dead) return;
+    win.dead = true;
+    try {
+      withPatches(controllerPatches(null), function () { if (win.comp && typeof win.comp.destroy === 'function') win.comp.destroy(); });
+    } catch (e) {}
+  }
+
+  function destroyAll() {
+    for (var i = 0; i < state.instances.length; i++) destroyWindow(state.instances[i]);
+    state.instances = [];
+    state.rows = {};
+    state.gen++;       // queued Lampac starts of the old search give up (their tasks still end)
+    state.setHooks = [];
+    if (state.searching === 0) dropGuard();
+    else restoreStorage();
+  }
+
+  // ------------------------------------------------------------------ Lampac gate
+  function gateRun(fn) {
+    state.gate.queue.push(fn);
+    gateNext();
+  }
+  function gateNext() {
+    var g = state.gate;
+    if (g.busy || !g.queue.length) return;
+    g.busy = true;
+    var fn = g.queue.shift();
+    var released = false;
+    try {
+      fn(function () { if (released) return; released = true; g.busy = false; setTimeout(gateNext, 0); });
+    } catch (e) { if (!released) { released = true; g.busy = false; setTimeout(gateNext, 0); } }
+  }
+
+  // While one Lampac window starts, reads of 'online_last_balanser' see the balancer chosen for
+  // it (or the user's own value for the default window). Nothing is written to Storage: running
+  // Lampac windows rewrite this key from saveChoice() -> updateBalanser(), so a written preset
+  // was overwritten before the next window read it (seen live 2026-11-29).
+  function snapshotLampac() {
+    if (state.lampacOrig !== null) return;
+    try { state.lampacOrig = root.localStorage ? (root.localStorage.getItem('online_last_balanser') || '') : ''; } catch (e) { state.lampacOrig = ''; }
+  }
+
+  function forcedLastBalanser(result) {
+    var f = state.lampacForce;
+    if (!f || f.movieId === undefined || f.movieId === null) return result;
+    var copy = {};
+    var k;
+    if (result && typeof result === 'object') for (k in result) if (Object.prototype.hasOwnProperty.call(result, k)) copy[k] = result[k];
+    if (f.bal) copy[f.movieId] = f.bal;
+    else {
+      var orig = {};
+      try { orig = JSON.parse(state.lampacOrig || '{}') || {}; } catch (e) { orig = {}; }
+      if (Object.prototype.hasOwnProperty.call(orig, f.movieId)) copy[f.movieId] = orig[f.movieId];
+      else delete copy[f.movieId];
+    }
+    return copy;
+  }
+
+  // Opens a window with the balancer chosen. cb(win|null) right after it is created.
+  function openWindow(params, lampac, bal, cb) {
+    var gen = state.gen;
+    if (!lampac) {
+      cb(createWindow(params, { preBalancer: bal ? bal.source : '', balancer: bal ? bal.source : '', balancerTitle: bal ? (bal.title || bal.source) : '' }));
+      return;
+    }
+    gateRun(function (release) {
+      if (gen !== state.gen) { release(); cb(null); return; }
+      state.lampacForce = { movieId: params.movie && params.movie.id, bal: bal ? bal.source : '' };
+      var free = function () { state.lampacForce = null; release(); };
+      var w = createWindow(params, { balancer: bal ? bal.source : '' });
+      if (!w) { free(); cb(null); return; }
+      // The next preset may only be written after THIS window has read its balancer: Lampac
+      // marks it in its own sort list (selected: e == balanser) right after startSource.
+      var t0 = now();
+      var poll = setInterval(function () {
+        var sel = sortSelected(w);
+        if (sel || w.dead || emptyReason(w) || now() - t0 > LAMPAC_GATE_MS || gen !== state.gen) {
+          clearInterval(poll);
+          if (sel) w.balancerKey = sel.source;
+          free();
+        }
+      }, 200);
+      cb(w);
+    });
+  }
+
+  // ------------------------------------------------------------------ reading rows
+  function textOf($el, sel) {
+    var f = $el.find(sel).first();
+    if (!f.length) return '';
+    var c = f.clone();
+    c.find('.time-line-details, .time-line, svg, style').remove();
+    return String(c.text() || '').replace(/\s+/g, ' ').trim();
+  }
+
+  var QUALITY_RE = /\b(2160|1440|1080|720|576|480|360)\s*[pр]?\b|\b4k\b|\buhd\b/i;
+  var QUALITY_RE_G = /\b(2160|1440|1080|720|576|480|360)\s*[pр]?\b|\b4k\b|\buhd\b/gi;
+  var VIEWED_RE = /\s*\/?\s*(?:просмотрено|переглянуто|viewed|watched)\b.*$/i;
+  var ERROR_ROW_RE = /заблокирован|правообладател|недоступн|не\s*найден|ничего\s*не\s*найдено|нічого\s*не\s*знайдено|ошибка|помилка|blocked|unavailable|not\s*found/i;
+  var AUTH_RE = /аккаунт|акаунт|увійдіть|войдите|авториз|вход|увійти|login|sign\s*in|реєстрац|регистрац|підписк|подписк/i;
+  var SKIP_ROW_SEL = '.explorer__files-head, .explorer__left, .explorer-card, .filter, .torrent-filter, .head, .menu, .empty, .online-empty, .online-prestige-watched, .simple-button, [class*="__filter"], [class*="__tabs"], [class*="__login"], [class*="__actions"], [class*="__empty"]';
+
+  function rowRoot(win) {
+    var $ = jq();
+    if (!$ || !win.comp) return null;
+    var $r;
+    try { $r = $(win.comp.render(true)); } catch (e) { $r = win.root; }
+    if (!$r) return null;
+    var body = $r.find('.explorer__files-body');
+    return body.length ? body : $r;
+  }
+
+  function maxQuality(text) {
+    var best = 0, m;
+    QUALITY_RE_G.lastIndex = 0;
+    while ((m = QUALITY_RE_G.exec(String(text || ''))) !== null) {
+      var n = /4k|uhd/i.test(m[0]) ? 2160 : Number(m[1]);
+      if (n > best) best = n;
+    }
+    return best ? best + 'p' : '';
+  }
+
+  function readRows(win) {
+    var $r = rowRoot(win);
+    if (!$r) return [];
+    var $ = jq();
+    var out = [];
+    $r.find('.selector').each(function () {
+      var el = this;
+      var $el = $(el);
+      if ($el.closest(SKIP_ROW_SEL).length) return;
+      var json = null;
+      var dj = $el.attr('data-json');
+      if (dj) { try { json = JSON.parse(dj); } catch (e) { json = null; } }
+      var item = null;
+      try { item = $el.data('item'); } catch (eD) { item = null; }
+      if (item && typeof item === 'object' && !json) json = { s: item.season, e: item.episode, title: item.title };
+      var title = textOf($el, '[class*="__title"]') || (json && json.title) || String($el.text() || '').replace(/\s+/g, ' ').trim();
+      if (!title) return;
+      var qText = textOf($el, '[class*="quality"]').replace(VIEWED_RE, '');
+      var info = textOf($el, '[class*="__info"]');
+      var isFolder = !!(json && (json.method === 'link' || json.similar)) ||
+        $el.find('svg[viewBox="0 0 128 112"]').length > 0 || /folder/i.test(el.className || '');
+      var prestige = /online-prestige/.test(el.className || '');
+      out.push({ el: el, json: json, title: title, qText: qText, info: info, folder: isFolder, prestige: prestige, error: !isFolder && ERROR_ROW_RE.test(title) });
+    });
+    return out;
+  }
+
+  // Explicit "nothing / error / login" text in the window, '' while it is still loading
+  function emptyReason(win) {
+    var $r = rowRoot(win);
+    if (!$r) return '';
+    var parts = [];
+    $r.find('.online-empty__title, .online-empty__time, .empty__title, .empty__descr, [class*="__empty"]').each(function () {
+      var t = String(jq()(this).text() || '').replace(/\s+/g, ' ').trim();
+      if (t && parts.indexOf(t) === -1) parts.push(t);
+    });
+    var text = parts.join(' — ');
+    if (!text && $r.find('.broadcast__scan').length) return '';
+    return text.substr(0, 200);
+  }
+
+  function selectedOf(group) {
+    if (!group || !Array.isArray(group.items)) return null;
+    for (var i = 0; i < group.items.length; i++) if (group.items[i] && group.items[i].selected) return group.items[i];
+    return null;
+  }
+
+  function filterGroup(win, stype) {
+    var f = win.filterItems || [];
+    for (var i = 0; i < f.length; i++) if (f[i] && f[i].stype === stype && Array.isArray(f[i].items)) return f[i];
+    return null;
+  }
+
+  function sortSelected(win) {
+    var sort = win.sort || [];
+    for (var s = 0; s < sort.length; s++) if (sort[s] && sort[s].selected && sort[s].source) return sort[s];
+    return null;
+  }
+
+  function cleanBalancerTitle(t) {
+    return String(t || '').replace(/\s*~.*$/, '').replace(/\s+-\s+\d{3,4}p$/i, '').replace(/\s+-\s+4k$/i, '').trim();
+  }
+
+  // The balancer the window really shows (its own sort list) wins over the one we asked for
+  function balancerTitleOf(win) {
+    var sel = sortSelected(win);
+    if (sel) return cleanBalancerTitle(sel.title || sel.source);
+    return cleanBalancerTitle(win.balancerTitle);
+  }
+
+  function cleanVoice(s) {
+    return String(s || '').replace(VIEWED_RE, '').replace(/\bid:\s*\d+/gi, '').replace(QUALITY_RE_G, '').replace(/\s*~\s*/g, ' ')
+      .replace(/\b(?:hdr|sdr|hevc|h\.?265|h\.?264|avc|web-?dl|bdrip|ts|camrip|\d+(?:[.,]\d+)?\s*(?:gb|гб|mb|мб))\b/gi, '')
+      .replace(/^[\s\/|•·●,-]+|[\s\/|•·●,-]+$/g, '').replace(/\s{2,}/g, ' ').trim();
+  }
+
+  // Per-component facts (see header): UAFresh rows carry the film title, the voice is on its
+  // own "Озвучка: <name>" button.
+  var ROW_HINTS = {
+    uakino_online: { titleIsVoice: false, voiceFromWindow: true, voiceButtonSel: '.uakino-online__filter', voiceButtonRe: /^\s*Озвучка:?\s*/i }
+  };
+
+  function windowVoice(win, hint) {
+    var $r = rowRoot(win);
+    if (!$r || !hint.voiceButtonSel) return '';
+    var v = '';
+    $r.find(hint.voiceButtonSel).each(function () {
+      var t = String(jq()(this).text() || '').replace(/\s+/g, ' ').trim();
+      if (!v && hint.voiceButtonRe.test(t)) v = t.replace(hint.voiceButtonRe, '').trim();
+    });
+    return v;
+  }
+
+  function isFilmTitle(t, query) {
+    var n = BB.Utils.normalizeTitle(String(t || '').replace(/\(?\b(19|20)\d{2}\b\)?/g, ''));
+    if (!n) return true;
+    var list = [query.title, query.originalTitle].concat(query.titleVariants || []);
+    for (var i = 0; i < list.length; i++) if (list[i] && BB.Utils.normalizeTitle(list[i]) === n) return true;
+    return false;
+  }
+
+  function parseRow(row, win, plugin, query) {
+    var json = row.json || {};
+    var quality = maxQuality([row.qText, row.prestige ? '' : row.info, json.maxquality || ''].join(' ')) || maxQuality(row.title);
+    if (!quality && json.quality && typeof json.quality === 'object') {
+      var best = 0;
+      for (var qk in json.quality) if (Object.prototype.hasOwnProperty.call(json.quality, qk)) { var n = parseInt(qk, 10); if (n > best) best = n; }
+      if (best) quality = best + 'p';
+    }
+
+    var isSerial = !!query.isSerial;
+    var hint = ROW_HINTS[win.params && win.params.component] || {};
+    var voice = json.translate || json.voice_name || '';
+    if (!voice && hint.voiceFromWindow) voice = windowVoice(win, hint);
+    // Movie rows of Online Mod / Lampac: the row title IS the translation ("Многоголосый",
+    // "Дубляж [Rus, 4K, SDR]" seen live), unless it is just the film title or a bare quality
+    if (!voice && !isSerial && hint.titleIsVoice !== false && row.title && !isFilmTitle(row.title, query) && !/^\s*(?:\d{3,4}\s*p|4k|uhd)\s*$/i.test(row.title)) {
+      voice = String(row.title).replace(VIEWED_RE, '').replace(/\bid:\s*\d+/gi, '').trim();
+    }
+    if (!voice) {
+      var parts = String(row.qText + (row.prestige ? '' : ' / ' + row.info)).split(/\s*[\/|•·●]\s*/);
+      var vs = [];
+      for (var i = 0; i < parts.length; i++) {
+        var pt = cleanVoice(parts[i]);
+        if (pt && pt.length > 1 && !/^\d+$/.test(pt) && !/^(?:серия|серія|сезон|episode|season|s\d+|e\d+)\b/i.test(pt) && !/\b(19|20)\d{2}\b/.test(pt) && vs.indexOf(pt) === -1) vs.push(pt);
+      }
+      voice = vs.join(', ');
+    }
+    if (!voice && win.voice) voice = win.voice;
+
+    var season = null, episode = null;
+    if (isSerial) {
+      season = Number(json.s || json.season || 0) || null;
+      episode = Number(json.e || json.episode || 0) || null;
+      var t = row.title + ' ' + row.info + ' ' + row.qText;
+      if (!episode) { var em = /(?:серия|серія|episode|эпизод|епізод|ep\.?)\s*(\d{1,4})|(\d{1,4})\s*(?:серия|серія|эпизод|епізод)|\bs\d{1,3}\s*[\/:]?\s*e\s*(\d{1,4})/i.exec(t); if (em) episode = Number(em[1] || em[2] || em[3]); }
+      if (!season) { var sm = /(?:сезон|season)\s*(\d{1,3})|(\d{1,3})\s*сезон|\bs(\d{1,3})\s*[\/:]?\s*e\s*\d/i.exec(t); if (sm) season = Number(sm[1] || sm[2] || sm[3]); }
+      if (!season) season = win.season || Number(query.season || 0) || 1;
+    }
+
+    var bal = balancerTitleOf(win);
+    var hid = 'h' + (++state.seq);
+    state.rows[hid] = { el: row.el, win: win };
+    var item = {
+      sourceId: plugin.id,
+      sourceName: plugin.name + (bal ? ' [' + bal + ']' : ''),
+      sourceGroup: 'installed',
+      title: isSerial ? row.title : (query.title || row.title),
+      mediaType: isSerial ? 'tv' : 'movie',
+      season: season,
+      episode: episode,
+      voice: voice || 'Default',
+      quality: quality || 'Unknown',
+      format: 'hls',
+      resolveUrl: 'https://plugin-harvest.invalid/' + hid,
+      resolveType: 'plugin_harvest',
+      resolveParams: { hid: hid },
+      harvested: true
+    };
+    if (json.method === 'play' && json.url && /^https?:\/\//i.test(json.url) && !json.stream && !json.headers) {
+      item.url = json.url;
+      item.trustedStream = true;
+      if (json.quality && typeof json.quality === 'object') item.qualities = json.quality;
+    }
+    return item;
+  }
+
+  // Folder rows look like "Начало 2010 / Inception" or "Начало 2018 / Origin / Сезонов: 1" (Online Mod, seen live)
+  var SERIES_MARK_RE = /сезон|сезонів|эпизод|епізод|season|episodes/i;
+  function folderScore(row, query) {
+    var full = [row.title, row.qText, row.info].join(' / ');
+    if (query.isSerial) {
+      var want = Number(query.season || 1);
+      var sm = /^(?:сезон|season)\s*(\d{1,3})$|^(\d{1,3})\s*сезон/i.exec(row.title);
+      if (sm) return Number(sm[1] || sm[2]) === want ? 100 : 0;
+    } else if (SERIES_MARK_RE.test(full)) {
+      return 0;
+    }
+    var bonus = 0;
+    var years = full.match(/\b(19\d{2}|20\d{2})\b/g);
+    if (query.year && years && years.length) {
+      var ok = false;
+      for (var y = 0; y < years.length; y++) if (Math.abs(Number(years[y]) - Number(query.year)) <= 1) ok = true;
+      if (!ok) return 0;
+      bonus = 30;
+    }
+    var names = full.split(/\s*\/\s*/);
+    var best = 0;
+    for (var i = 0; i < names.length; i++) {
+      var n = names[i].replace(/\(?\b(19|20)\d{2}\b\)?/g, '').trim();
+      if (!n) continue;
+      best = Math.max(best, BB.Utils.scoreTitleMatch(n, query.title), BB.Utils.scoreTitleMatch(n, query.originalTitle || ''));
+    }
+    return best >= 60 ? best + bonus : 0;
+  }
+
+  var EPISODE_ROW_RE = /^\s*s\d{1,3}\s*[\/:e]|(?:серия|серія|episode|эпизод|епізод)\s*\d/i;
+
+  function press(el) {
+    try {
+      var ev = root.document.createEvent('Event');
+      ev.initEvent('hover:enter', false, true);
+      el.dispatchEvent(ev);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  // Wait until the window settles: rows stable for QUIET_MS (or an explicit empty/error text),
+  // folders followed. onSort(win) is called once when the balancer list is known.
+  function watchWindow(win, plugin, query, ctx, deadline, hooks, onDone) {
+    var follows = 0;
+    var lastCount = -1;
+    var stableSince = now();
+    var finished = false;
+    var sortSeen = false;
+    var timer = null;
+
+    function finish(reason) {
+      if (finished) return;
+      finished = true;
+      clearInterval(timer);
+      var rows = win.dead ? [] : readRows(win);
+      var items = [];
+      var errors = [];
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].folder) continue;
+        if (rows[i].error) { errors.push(rows[i].title); continue; }
+        if (!query.isSerial && EPISODE_ROW_RE.test(rows[i].title)) continue; // a series opened for a film = wrong match
+        items.push(parseRow(rows[i], win, plugin, query));
+      }
+      var why = items.length ? '' : (errors.length ? errors[0] : (win.dead ? '' : emptyReason(win)));
+      if (!items.length && !why && reason === 'лимит времени') why = 'не ответил до конца лимита времени';
+      if (!items.length && !why && reason === 'пусто') why = rows.length ? 'показал только похожие названия, этого фильма среди них нет' : 'нет строк';
+      var label = plugin.name + (balancerTitleOf(win) ? ' [' + balancerTitleOf(win) + ']' : '') + (win.season && query.isSerial ? ' s' + win.season : '') + (win.voice ? ' {' + win.voice + '}' : '');
+      log(label + ': ' + items.length + ' вариантов (' + reason + (why ? ': ' + why : '') + ')');
+      onDone(items, why, label);
+    }
+
+    function tick() {
+      if (win.dead) { finish('окно закрыто'); return; }
+      if (ctx.cancelToken && ctx.cancelToken.cancelled) { finish('отменено'); return; }
+      if (!sortSeen && win.sort && win.sort.length && hooks.onSort) { sortSeen = true; try { hooks.onSort(win); } catch (eS) {} }
+      if (now() > deadline) { finish('лимит времени'); return; }
+      var rows = readRows(win);
+      if (rows.length !== lastCount) { lastCount = rows.length; stableSince = now(); return; }
+      var quiet = now() - Math.max(stableSince, win.lastChange) >= QUIET_MS;
+      if (!quiet || win.loading) return;
+      var playable = 0, folders = [];
+      for (var i = 0; i < rows.length; i++) { if (rows[i].folder) folders.push(rows[i]); else if (!rows[i].error) playable++; }
+      if (!playable && folders.length && follows < FOLDER_FOLLOW_MAX) {
+        var best = null, bestSc = -1;
+        for (var f = 0; f < folders.length; f++) { var sc = folderScore(folders[f], query); if (sc > bestSc) { bestSc = sc; best = folders[f]; } }
+        if (best && bestSc >= 60) {
+          follows++;
+          if (query.isSerial) { var smm = /(\d{1,3})/.exec(best.title); if (smm && /сезон|season/i.test(best.title)) win.season = Number(smm[1]); }
+          win.lastChange = now();
+          lastCount = -1;
+          withPatches(controllerPatches(null), function () { press(best.el); });
+          return;
+        }
+      }
+      if (playable) { finish('готово'); return; }
+      var why = emptyReason(win);
+      if (why || rows.length) { finish('пусто'); return; }
+      if (now() - win.startedAt >= MIN_EMPTY_MS) finish('пусто');
+    }
+
+    timer = setInterval(tick, 400);
+  }
+
+  // Small task pool: tasks can be added while it runs
+  function makePool(limit, onIdle) {
+    var p = { active: 0, queue: [], closed: false };
+    function next() {
+      while (p.active < limit && p.queue.length) {
+        var fn = p.queue.shift();
+        p.active++;
+        (function (task) {
+          var called = false;
+          var done = function () { if (called) return; called = true; p.active--; next(); };
+          try { task(done); } catch (e) { done(); }
+        })(fn);
+      }
+      if (!p.active && !p.queue.length && !p.closed) { p.closed = true; onIdle(); }
+    }
+    p.add = function (fn) { if (p.closed) return false; p.queue.push(fn); return true; };
+    p.run = function () { setTimeout(next, 0); };
+    p.kick = next;
+    return p;
+  }
+
+  // ------------------------------------------------------------------ search
+  function searchPlugin(plugin, query, ctx, done) {
+    var movie = query.rawCard;
+    if (!movie || !movie.id) { done({ items: [], error: { code: BB.STATUS.EMPTY, message: 'Нет карточки фильма' } }); return; }
+    var deadline = now() + Math.max(4000, Number(ctx.timeoutMs || 30000) - 1500);
+    state.searching++;
+    snapshotLampac();
+    ensureGuard();
+    beginNotyGuard();
+    var all = [];
+    var reasons = [];
+    var windows = 0;
+    var perBalancer = {};
+    var ended = false;
+    var sum = state.summary[plugin.id] = { name: plugin.name, items: 0, windows: 0, notes: [] };
+
+    function end() {
+      if (ended) return;
+      ended = true;
+      state.searching = Math.max(0, state.searching - 1);
+      if (state.searching === 0) { restoreStorage(); endNotyGuard(); }
+      sum.items = all.length;
+      sum.windows = windows;
+      var err = null;
+      if (!all.length) {
+        var text = reasons.join(' | ');
+        if (AUTH_RE.test(text)) err = { code: BB.STATUS.AUTH_REQUIRED, message: 'Нужен вход в аккаунт ' + plugin.name + (text ? ' (' + text.substr(0, 120) + ')' : '') };
+        else err = { code: BB.STATUS.EMPTY, message: text ? ('Плагин ничего не нашёл: ' + text.substr(0, 160)) : 'Плагин ничего не нашёл' };
+        sum.notes.push(err.message);
+      }
+      done({ items: all, error: err });
+    }
+
+    function collect(items, why, label) {
+      // rows are never merged by their text: rows without a URL are different videos even when
+      // they look the same (VK Видео in Cinema lists several "Начало (2010)" uploads)
+      var fresh = [];
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        all.push(it);
+        fresh.push(it);
+        perBalancer[it.sourceName] = (perBalancer[it.sourceName] || 0) + 1;
+      }
+      if (!items.length && why) { reasons.push(label + ': ' + why); sum.notes.push(label + ' — ' + why); }
+      if (fresh.length && typeof ctx.onPartial === 'function') { try { ctx.onPartial(fresh); } catch (e) {} }
+    }
+
+    var pushes = launchParams(plugin, movie);
+    if (!pushes.length) {
+      reasons.push('плагин не открыл окно для этой карточки');
+      end();
+      return;
+    }
+
+    var pool = makePool(CONCURRENCY, end);
+    var spawnedBal = {};
+    var shownBal = {};
+
+    function budgetLeft() { return windows < MAX_WINDOWS_PER_PLUGIN && now() < deadline - 3000 && !(ctx.cancelToken && ctx.cancelToken.cancelled); }
+
+    // one task = one hidden window; sel = { stype, index, title } for season/voice windows
+    function addWindowTask(params, lampac, bal, sel, isRoot) {
+      if (!budgetLeft()) return;
+      windows++;
+      pool.add(function (taskDone) {
+        if (!budgetLeft() && !isRoot) { taskDone(); return; }
+        openWindow(params, lampac, bal, function (w) {
+          if (!w) { log(plugin.name + ': компонент ' + params.component + ' не создан'); taskDone(); return; }
+          var start = function () {
+            watchWindow(w, plugin, query, ctx, deadline, {
+              onSort: function (win) { if (isRoot && !bal) spawnBalancers(params, lampac, win); }
+            }, function (items, why, label) {
+              // a Lampac window may still end up on a balancer another window already showed
+              var actual = sortSelected(w);
+              var key = (actual ? actual.source : (w.balancerKey || 'default')) + (sel ? '|' + sel.stype + ':' + sel.index : '');
+              if (shownBal[key]) {
+                log(label + ': дубль балансера ' + key + ', строки не добавлены');
+                items = [];
+                why = '';
+              }
+              shownBal[key] = true;
+              collect(items, why, label);
+              if (query.isSerial && !sel && !w.dead) spawnFilters(params, lampac, bal, w);
+              taskDone();
+            });
+          };
+          if (!sel) { start(); return; }
+          // season/voice window: wait for the plugin's own filter, then choose like the user would
+          var waited = 0;
+          var poll = setInterval(function () {
+            waited += 300;
+            var grp = filterGroup(w, sel.stype);
+            if (grp && grp.items.length > sel.index && w.filter && typeof w.filter.onSelect === 'function') {
+              clearInterval(poll);
+              if (sel.stype === 'season') { var sn = /(\d{1,3})/.exec(String(sel.title)); w.season = sn ? Number(sn[1]) : (sel.index + 1); }
+              if (sel.stype === 'voice') w.voice = cleanVoice(sel.title);
+              w.lastChange = now();
+              try { withPatches(controllerPatches(null), function () { w.filter.onSelect('filter', grp, grp.items[sel.index]); }); } catch (eF) { log(plugin.name + ': filter error ' + (eF && eF.message)); }
+              start();
+              return;
+            }
+            if (waited > 15000 || w.dead || now() > deadline) { clearInterval(poll); taskDone(); }
+          }, 300);
+        });
+      });
+      pool.kick();
+    }
+
+    function spawnBalancers(params, lampac, win) {
+      var sort = win.sort || [];
+      var limit = lampac ? MAX_EXTRA_LAMPAC : MAX_EXTRA_BALANCERS;
+      var count = 0;
+      if (!win.balancerKey) for (var s0 = 0; s0 < sort.length; s0++) if (sort[s0] && sort[s0].selected) win.balancerKey = sort[s0].source;
+      spawnedBal[win.balancerKey || '?'] = true;
+      for (var b = 0; b < sort.length && count < limit; b++) {
+        var bal = sort[b];
+        if (!bal || bal.selected || bal.ghost || !bal.source || spawnedBal[bal.source]) continue;
+        spawnedBal[bal.source] = true;
+        count++;
+        addWindowTask(params, lampac, { source: bal.source, title: String(bal.title || bal.source).replace(/\s*~.*$/, '').trim() }, null, false);
+      }
+    }
+
+    // Series: other seasons (current voice) and other voices (current season) of this balancer
+    function spawnFilters(params, lampac, bal, win) {
+      var balObj = bal || (win.balancerKey ? { source: win.balancerKey, title: balancerTitleOf(win) } : null);
+      var types = [['season', MAX_SEASONS], ['voice', MAX_VOICES]];
+      for (var t = 0; t < types.length; t++) {
+        var grp = filterGroup(win, types[t][0]);
+        if (!grp || grp.items.length < 2) continue;
+        var sel = selectedOf(grp);
+        if (types[t][0] === 'season' && sel) { var sn = /(\d{1,3})/.exec(String(sel.title)); if (sn && !win.season) win.season = Number(sn[1]); }
+        var made = 0;
+        for (var j = 0; j < grp.items.length && made < types[t][1]; j++) {
+          var it = grp.items[j];
+          if (!it || it.selected) continue;
+          made++;
+          addWindowTask(params, lampac, balObj, { stype: types[t][0], index: j, title: it.title }, false);
+        }
+      }
+    }
+
+    for (var p = 0; p < pushes.length; p++) {
+      var params = pushes[p];
+      var lampac = isLampacCtor(getCtor(params.component));
+      addWindowTask(params, lampac, null, null, true);
+    }
+    pool.run();
+  }
+
+  // ------------------------------------------------------------------ registration
+  function refreshAdapters() {
+    if (!BB.SourceManager || !isEnabled()) return [];
+    var list = listVideoPlugins();
+    for (var i = 0; i < list.length; i++) {
+      (function (plugin) {
+        state.pluginIds[plugin.id] = plugin;
+        if (BB.SourceManager.get(plugin.id)) return;
+        BB.SourceManager.register({
+          id: plugin.id,
+          name: plugin.name + ' (плагин)',
+          origin: 'installed',
+          group: 'installed',
+          protocol: 'plugin_harvest',
+          priority: 70,
+          enabledByDefault: true,
+          authRequired: false,
+          supportsMovies: true,
+          supportsSeries: true,
+          isCustomConnection: true,
+          attribution: 'Installed Lampa plugin "' + plugin.name + '": results collected from its own hidden window',
+          search: function (query, ctx, done) {
+            var live = state.pluginIds[plugin.id];
+            searchPlugin(live || plugin, query, ctx, done);
+          }
+        });
+      })(list[i]);
+    }
+    return list;
+  }
+
+  // Play a harvested row: press the hidden row, the plugin starts Lampa.Player itself
+  function play(item, onOk, onErr) {
+    var hid = item && item.resolveParams && item.resolveParams.hid;
+    var row = hid && state.rows[hid];
+    if (!row || !row.el || (row.win && row.win.dead)) {
+      onErr({ code: BB.STATUS.EMPTY, message: 'Окно плагина уже закрыто — нажмите «Повторить»' });
+      return;
+    }
+    var P = L().Player;
+    var started = false;
+    var origPlay = P && P.play;
+    var t = null;
+    if (P && typeof origPlay === 'function') {
+      P.play = function () {
+        started = true;
+        P.play = origPlay;
+        clearTimeout(t);
+        var r = origPlay.apply(this, arguments);
+        onOk();
+        return r;
+      };
+    }
+    var waited = 0;
+    function check() {
+      waited += 5000;
+      if (started) return;
+      var asking = root.document && root.document.body && /selectbox--open/.test(root.document.body.className || '');
+      if (asking && waited < 180000) { t = setTimeout(check, 5000); return; }
+      if (waited < 25000) { t = setTimeout(check, 5000); return; }
+      if (P && P.play !== origPlay) P.play = origPlay;
+      onErr({ code: BB.STATUS.TIMEOUT, message: 'Плагин не запустил плеер' });
+    }
+    t = setTimeout(check, 5000);
+    if (!press(row.el)) {
+      clearTimeout(t);
+      if (P) P.play = origPlay;
+      onErr({ code: BB.STATUS.PARSE_ERROR, message: 'Не удалось нажать строку плагина' });
+    }
+  }
+
+  function report() {
+    var list = listVideoPlugins();
+    var per = [];
+    for (var k in state.summary) {
+      if (!Object.prototype.hasOwnProperty.call(state.summary, k)) continue;
+      var s = state.summary[k];
+      per.push(s.name + ': ' + s.items + ' вариантов, окон ' + s.windows + (s.notes.length ? ' | ' + s.notes.slice(0, 6).join(' | ') : ''));
+    }
+    return {
+      enabled: isEnabled(),
+      plugins: list.map(function (p) { return p.name + ' [' + (p.entry.component || '?') + ']'; }),
+      skipped: state.skipped.slice(),
+      perPlugin: per,
+      live: state.instances.length,
+      log: state.log.slice(-60)
+    };
+  }
+
+  BB.PluginHarvest = {
+    listVideoPlugins: listVideoPlugins,
+    refreshAdapters: refreshAdapters,
+    searchPlugin: searchPlugin,
+    play: play,
+    destroyAll: destroyAll,
+    isEnabled: isEnabled,
+    report: report,
+    _folderScore: folderScore,
+    _parseRow: parseRow,
+    _maxQuality: maxQuality,
+    _cleanVoice: cleanVoice,
+    _isLampacCtor: isLampacCtor,
+    _state: state
+  };
+})(typeof window !== 'undefined' ? window : global);
+
