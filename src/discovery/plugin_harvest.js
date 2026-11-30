@@ -176,7 +176,7 @@
   var BTN_SKIP_RE = /button--bb3|torrent|trailer|book|bookmark|subscribe|reaction|option|rate|like|share|favo|closed|закладк|избран|обран|трейлер|торрент|подпис|підпис|реакц|оцен|нравит/i;
   var BTN_TAKE_RE = /online|онлайн|смотр|дивит|watch|play|source|источ|джерел|view--|кино|кіно|cinema|film|фильм|фільм|hd|rezka|lampac|uakino|filmix/i;
   // components that are not online sources
-  var DENY_COMP_RE = /^(?:full|torrents?|trailers?|iptv|actor|actors|person|category|category_full|favorite|bookmarks|settings|search|main|feed|timetable|relise|subscribes|mytorrents|about)$/i;
+  var DENY_COMP_RE = /^(?:full|torrents?|trailers?|iptv|actor|actors|person|category|category_full|favorite|bookmarks|settings|search|main|feed|timetable|relise|subscribes|mytorrents|about|shots|shots_card|shots_main|reels|clips)$/i; // shots = CUB short clips, not a film source (seen live)
 
   function probeCardButtons() {
     var ctx = state.card;
@@ -198,7 +198,8 @@
       var probe = cls + ' ' + text;
       if (BTN_SKIP_RE.test(probe) || EXCLUDE_NAME_RE.test(probe) || !BTN_TAKE_RE.test(probe)) return;
       var pushes = [], selects = [];
-      var capture = function (params) { if (params && params.component) pushes.push(params); };
+      var label = '';
+      var capture = function (params) { if (params && params.component) { params.__bbLabel = label; pushes.push(params); } };
       var patches = controllerPatches(null);
       patches.push({ obj: Lm.Activity, key: 'push', fn: capture });
       patches.push({ obj: Lm.Activity, key: 'replace', fn: capture });
@@ -213,7 +214,11 @@
           var items = selects[0].items;
           for (var i = 0; i < items.length && i < 8; i++) {
             if (!items[i] || items[i].separator || BTN_SKIP_RE.test(String(items[i].title || ''))) continue;
-            (function (it) { withPatches(patches, function () { selects[0].onSelect(it); }); })(items[i]);
+            (function (it) {
+              label = String(it.title || '').replace(/<[^>]*>/g, '').trim();
+              withPatches(patches, function () { selects[0].onSelect(it); });
+              label = '';
+            })(items[i]);
           }
         }
       } catch (e) { log('кнопка «' + text + '»: ' + (e && e.message)); }
@@ -225,8 +230,14 @@
         for (var d = 0; d < ctx.found.length; d++) if (ctx.found[d].component === comp) dup = true;
         if (dup) continue;
         var movieTitle = ctx.movie && (ctx.movie.title || ctx.movie.name);
-        var name = String(text || (prm.title && prm.title !== movieTitle ? prm.title : comp)).replace(/<[^>]*>/g, '').trim().substr(0, 40) || comp;
-        ctx.found.push({ component: comp, name: name, params: prm });
+        // name: the menu item ("UAFresh") > a source-like push title > the button text > component
+        var generic = /^(?:смотреть|дивитися|watch|play|онлайн|online|смотреть онлайн|дивитися онлайн)$/i;
+        var pTitle = prm.title && prm.title !== movieTitle && !generic.test(String(prm.title)) ? prm.title : '';
+        var bText = text && !generic.test(text) ? text : '';
+        var name = String(prm.__bbLabel || pTitle || bText || text || comp).replace(/<[^>]*>/g, '').trim().substr(0, 40) || comp;
+        var clean = {};
+        for (var pk in prm) if (Object.prototype.hasOwnProperty.call(prm, pk) && pk !== '__bbLabel') clean[pk] = prm[pk];
+        ctx.found.push({ component: comp, name: name, params: clean });
         log('кнопка на карточке: «' + name + '» -> ' + comp);
       }
     });
