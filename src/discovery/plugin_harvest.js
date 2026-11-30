@@ -154,7 +154,8 @@
 
   function objValues(o) { var r = []; for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) r.push(o[k]); return r; }
 
-  function isEnabled() { return BB.Storage.get('harvest_on', true) !== false; }
+  // 2.8.1: also off when "Ваши плагины Lampa" is switched off in the settings
+  function isEnabled() { return BB.Storage.get('harvest_on', true) !== false && !(BB.SourceManager && BB.SourceManager.useInstalled && !BB.SourceManager.useInstalled()); }
 
   // ------------------------------------------------------------------ guarded calls
   function withPatches(patches, fn) {

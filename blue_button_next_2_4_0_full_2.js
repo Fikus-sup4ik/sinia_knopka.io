@@ -1,6 +1,6 @@
 /*
  * ============================================================================
- * BLUE-BUTTON NEXT 2.8.0 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
+ * BLUE-BUTTON NEXT 2.8.1 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
  * ============================================================================
  * Strict ES5 single-file bundle (40 modules). The src/ tree is not in this repository:
  * modules are replaced in place with tools/splice_module.js (see CHANGELOG.md).
@@ -29,9 +29,9 @@
   'use strict';
   var BB = root.BB8 = root.BB8 || {};
 
-  BB.VERSION = '2.8.0';
+  BB.VERSION = '2.8.1';
   BB.EDITION = 'FULL';
-  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.8.0';
+  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.8.1';
   // IDs stay unchanged so saved settings, enabled-source maps and tokens survive the upgrade.
   BB.PLUGIN_ID = 'blue_button_next_v2_full';
   BB.COMPONENT_ID = 'blue_button_next_v2_aggregator';
@@ -3474,25 +3474,34 @@
     BB.Storage.set('enabled_sources', map);
   }
 
-  function matchesMode(adapter, mode) {
+  // 2.8.1: two plain switches instead of the old 3-way mode (owner: "шукати через вбудовані
+  // джерела чи лише через інші"). Both on = everything searches together. Both off makes no
+  // sense, so then both count as on.
+  // Lampa keeps a trigger as true/false or as the string 'true'/'false'
+  function flagOn(key) { var v = BB.Storage.get(key, true); return !(v === false || v === 'false'); }
+  function useBuiltin() { return flagOn('use_builtin') || !flagOn('use_installed'); }
+  function useInstalled() { return flagOn('use_installed') || !flagOn('use_builtin'); }
+
+  function matchesOrigin(adapter) {
     var origin = adapter.origin || 'builtin';
-    if (mode === 'builtin') return origin === 'builtin';
-    if (mode === 'installed') return origin === 'installed' || origin === 'manual';
-    return true; // 'hybrid' runs built-in + installed + manual simultaneously
+    if (origin === 'installed') return useInstalled();
+    if (origin === 'builtin') return useBuiltin();
+    return true; // sources the user added by hand always search
   }
 
   function getEnabledAdapters(query) {
     var map = getEnabledMap();
-    var mode = getSourceMode();
     var out = [];
     var isSerial = !!(query && query.isSerial);
+    var installedOn = useInstalled();
     for (var i = 0; i < order.length; i++) {
       var a = adapters[order[i]];
       if (!a || !map[a.id]) continue;
-      if (!matchesMode(a, mode)) continue;
+      if (!matchesOrigin(a)) continue;
       // 2.6.0: a built-in adapter whose server is already used through the user's installed
       // plugin (with that plugin's own uid/token) is skipped to avoid querying it twice
-      if (a.origin !== 'installed' && BB.InstalledSources && BB.InstalledSources.isCoveredBuiltin(a.id)) continue;
+      // (2.8.1: only while the user's plugins take part in the search)
+      if (installedOn && a.origin !== 'installed' && BB.InstalledSources && BB.InstalledSources.isCoveredBuiltin(a.id)) continue;
       if (isSerial && !a.supportsSeries) continue;
       if (!isSerial && !a.supportsMovies) continue;
       out.push(a);
@@ -3504,6 +3513,8 @@
   BB.SourceManager = {
     getSourceMode: getSourceMode,
     setSourceMode: setSourceMode,
+    useBuiltin: useBuiltin,
+    useInstalled: useInstalled,
     register: register,
     unregister: unregister,
     get: get,
@@ -4054,7 +4065,7 @@
       var i;
       var participating = {};
       for (i = 0; i < enabled.length; i++) participating[enabled[i].id] = true;
-      var modeNow = BB.SourceManager.getSourceMode ? BB.SourceManager.getSourceMode() : 'hybrid';
+      var modeNow = 'hybrid';
       for (i = 0; i < allRegistered.length; i++) {
         var reg = allRegistered[i];
         var isOn = BB.SourceManager.isEnabled(reg.id);
@@ -4063,8 +4074,8 @@
         // 2.6.0 kept them QUEUED forever, so the loader showed "Проверено 1 из 21".
         var skipReason = '';
         if (isOn && !participating[reg.id]) {
-          if (modeNow === 'installed' && reg.origin !== 'installed' && reg.origin !== 'manual') skipReason = 'Не участвует: режим «Установленные плагины Lampa»';
-          else if (modeNow === 'builtin' && reg.origin !== 'builtin') skipReason = 'Не участвует: режим «Встроенные источники»';
+          if ((reg.origin || 'builtin') === 'builtin' && !BB.SourceManager.useBuiltin()) skipReason = 'Не участвует: встроенные источники выключены в настройках';
+          else if (reg.origin === 'installed' && !BB.SourceManager.useInstalled()) skipReason = 'Не участвует: ваши плагины Lampa выключены в настройках';
           else if (query.isSerial && !reg.supportsSeries) skipReason = 'Не поддерживает сериалы';
           else if (!query.isSerial && !reg.supportsMovies) skipReason = 'Не поддерживает фильмы';
           else skipReason = 'Не участвует: этот сервер уже опрашивается через установленный плагин';
@@ -8230,7 +8241,8 @@
 
   function objValues(o) { var r = []; for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) r.push(o[k]); return r; }
 
-  function isEnabled() { return BB.Storage.get('harvest_on', true) !== false; }
+  // 2.8.1: also off when "Ваши плагины Lampa" is switched off in the settings
+  function isEnabled() { return BB.Storage.get('harvest_on', true) !== false && !(BB.SourceManager && BB.SourceManager.useInstalled && !BB.SourceManager.useInstalled()); }
 
   // ------------------------------------------------------------------ guarded calls
   function withPatches(patches, fn) {
@@ -10708,6 +10720,29 @@
       '.bb5-ico svg{width:1.2em;height:1.2em}',
       '.bb5-ep{flex:0 0 3.6em;text-align:center;font-size:.9em;font-weight:900;opacity:.9}',
 
+      // 2.8.1: source tiles (films) — a row above the list, as before 2.8.0
+      '.bb5-src-drawer{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:.55em;padding:.2em .15em .8em;margin:-.2em 0 .6em;scrollbar-width:none}',
+      '.bb5-src-drawer::-webkit-scrollbar{display:none}',
+      '.bb5-src-tile{flex:0 0 auto;display:inline-flex;align-items:center;gap:.6em;padding:.55em .9em;border-radius:.75em;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);color:#e6eaf1;font-size:.88em;font-weight:700;cursor:pointer;white-space:nowrap;transition:transform .12s ease,background .12s ease}',
+      '.bb5-src-tile__ico{width:1.7em;height:1.7em;border-radius:.45em;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.07)}',
+      '.bb5-src-tile__ico svg{width:1em;height:1em}',
+      '.bb5-src-tile--active{background:#2563eb;border-color:#60a5fa;color:#fff}',
+      '.bb5-src-tile--wait{opacity:.55}',
+      '.bb5-src-tile.focus,.bb5-src-tile:hover{background:#fff;color:#0b1020;border-color:#fff;transform:scale(1.05)}',
+      '.bb5-src-tile .bb5-src-cnt{background:rgba(0,0,0,.28)}',
+      '.bb5-src-tile.focus .bb5-src-cnt,.bb5-src-tile:hover .bb5-src-cnt{background:rgba(11,16,32,.1)}',
+
+      // 2.8.1: series source folders as tiles with a coloured folder icon, as before 2.8.0
+      '.bb5-folders{display:grid;grid-template-columns:repeat(auto-fill,minmax(15em,1fr));gap:.8em}',
+      '.bb5-grid>.bb5-folders{grid-column:1/-1}',
+      '.bb5-folder{display:flex;flex-direction:column;justify-content:space-between;min-height:7.6em;padding:1em 1.1em;border-radius:.9em;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);cursor:pointer;transition:transform .14s ease,background .14s ease}',
+      '.bb5-folder.focus,.bb5-folder:hover{background:#fff;color:#0b1020;border-color:#fff;transform:scale(1.04);box-shadow:0 .8em 2em rgba(0,0,0,.5)}',
+      '.bb5-folder__top{display:flex;align-items:center;justify-content:space-between;gap:.6em}',
+      '.bb5-folder__icon{width:2.4em;height:2.4em;border-radius:.6em;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.08)}',
+      '.bb5-folder__icon svg{width:1.35em;height:1.35em}',
+      '.bb5-folder__title{margin-top:.75em;font-size:1.08em;font-weight:800;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.bb5-folder__meta{margin-top:.3em;font-size:.82em;opacity:.7;font-weight:600}',
+
       // season tiles
       '.bb5-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5em,1fr));gap:.6em}',
       '.bb5-tile{padding:.9em 1em;border-radius:.8em;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);cursor:pointer;transition:transform .12s ease,background .12s ease}',
@@ -11524,9 +11559,7 @@
         barEl.append(chip(ui('Качество', 'Якість'), qualityValue(), activeFilter.quality !== 'all', openQualitySelector));
         barEl.append(chip(ui('Озвучка', 'Озвучення'), activeFilter.voice === 'all' ? ui('все', 'усі') : activeFilter.voice.slice(0, 22), activeFilter.voice !== 'all', openVoiceSelector));
       }
-      if (!isSerial) {
-        barEl.append(chip(ui('Источник', 'Джерело'), activeFilter.sourceId === 'all' ? ui('все', 'усі') : sourceText(getSourceMeta(activeFilter.sourceId).short).slice(0, 22), activeFilter.sourceId !== 'all', openSourceSelector));
-      }
+      // 2.8.1: the source is chosen with the tiles row under this bar
 
       // variants found after the list was drawn (the list is not redrawn under the user's focus)
       var fresh = resultsRevealed && session ? session.getItems().length - lastRenderedCount : 0;
@@ -11546,10 +11579,58 @@
       }, ICON.gear));
     }
 
-    // 2.8.0: the horizontal sources drawer is replaced by the "Источник" chip (Lampa.Select)
+    // 2.8.1: source tiles are back (owner: "верни ці плитки"): a row above the film list —
+    // "Все" + every source with results (and the ones still searching), a tile filters the list.
+    function srcTile(id, name, count, color, active, waiting, onEnter) {
+      var t = $(
+        '<div class="bb5-src-tile selector' + (active ? ' bb5-src-tile--active' : '') + (waiting ? ' bb5-src-tile--wait' : '') + '">' +
+          '<span class="bb5-src-tile__ico" style="color:' + color + '">' + ICON.folder + '</span>' +
+          '<span class="bb5-src-tile__n"></span>' +
+          '<span class="bb5-src-cnt"></span>' +
+        '</div>'
+      );
+      t.find('.bb5-src-tile__n').text(name);
+      t.find('.bb5-src-cnt').text(waiting ? '…' : String(count));
+      bindTvFocus(t);
+      t.on('hover:enter click', wrapAction(onEnter));
+      return t;
+    }
+
     function renderSourcesDrawer() {
       sourcesDrawerOpen = false;
-      srcDrawerEl.hide().empty();
+      if (!session || (session.query && session.query.isSerial)) { srcDrawerEl.hide().empty(); return; }
+      var statuses = session.getStatuses();
+      var list = [];
+      for (var k in statuses) {
+        if (!Object.prototype.hasOwnProperty.call(statuses, k)) continue;
+        var st = statuses[k];
+        if (!st) continue;
+        var waiting = st.state === 'LOADING' || st.state === 'QUEUED';
+        if (st.count > 0 || waiting) list.push({ st: st, waiting: waiting });
+      }
+      if (!list.length) { srcDrawerEl.hide().empty(); return; }
+      list.sort(function (a, b) {
+        if (a.waiting !== b.waiting) return a.waiting ? 1 : -1;
+        return (b.st.count || 0) - (a.st.count || 0);
+      });
+      srcDrawerEl.show().empty();
+      srcDrawerEl.append(srcTile('all', ui('Все', 'Усі'), session.getItems().length, '#60a5fa', activeFilter.sourceId === 'all', false, function () {
+        activeFilter.sourceId = 'all';
+        renderAllVisible();
+        syncController(false);
+      }));
+      for (var i = 0; i < list.length; i++) {
+        (function (entry) {
+          var st = entry.st;
+          var meta = getSourceMeta(st.id, st.name);
+          srcDrawerEl.append(srcTile(st.id, sourceText(meta.short), st.count || 0, meta.dot, activeFilter.sourceId === st.id, entry.waiting, function () {
+            if (entry.waiting && !st.count) return;
+            activeFilter.sourceId = activeFilter.sourceId === st.id ? 'all' : st.id;
+            renderAllVisible();
+            syncController(false);
+          }));
+        })(list[i]);
+      }
     }
 
     function emptyBlock() {
@@ -11567,20 +11648,35 @@
         if (seriesNav.level === 'sources') {
           var folders = getSeriesSourceFolders(allItems);
           if (!folders.length) { gridEl.append(emptyBlock()); return; }
+          // 2.8.1: folder tiles with the source's coloured icon, as before 2.8.0
+          var fWrap = $('<div class="bb5-folders"></div>');
           for (var fi = 0; fi < folders.length; fi++) {
             (function (folder) {
-              gridEl.append(navRow(ICON.folder, folder.dot, sourceText(folder.name),
-                folder.seasonCount + ' ' + tr('seasons_short') + ' · ' + folder.episodeCount + ' ' + tr('episodes_short'),
-                function () {
-                  seriesNav.level = 'seasons';
-                  seriesNav.sourceId = folder.sourceId;
-                  seriesNav.season = null;
-                  seriesNav.episode = null;
-                  renderAllVisible();
-                  syncController(true);
-                }));
+              var fEl = $(
+                '<div class="bb5-folder selector">' +
+                  '<div class="bb5-folder__top">' +
+                    '<div class="bb5-folder__icon" style="color:' + folder.dot + '">' + ICON.folder + '</div>' +
+                    '<span class="bb5-src-dot" style="background:' + folder.dot + '"></span>' +
+                  '</div>' +
+                  '<div class="bb5-folder__title"></div>' +
+                  '<div class="bb5-folder__meta"></div>' +
+                '</div>'
+              );
+              fEl.find('.bb5-folder__title').text(sourceText(folder.name));
+              fEl.find('.bb5-folder__meta').text(folder.seasonCount + ' ' + tr('seasons_short') + ' · ' + folder.episodeCount + ' ' + tr('episodes_short'));
+              bindTvFocus(fEl);
+              fEl.on('hover:enter click', wrapAction(function () {
+                seriesNav.level = 'seasons';
+                seriesNav.sourceId = folder.sourceId;
+                seriesNav.season = null;
+                seriesNav.episode = null;
+                renderAllVisible();
+                syncController(true);
+              }));
+              fWrap.append(fEl);
             })(folders[fi]);
           }
+          gridEl.append(fWrap);
           return;
         }
 
@@ -11694,16 +11790,19 @@
       var f = scroll.render().find('.selector.focus')[0];
       var inGrid = !!(f && $.contains(gridEl[0], f));
       var inBar = !!(f && $.contains(barEl[0], f));
+      var inTiles = !!(f && $.contains(srcDrawerEl[0], f));
       var gIdx = inGrid ? gridEl.find('.selector').index(f) : -1;
       if (inGrid && gIdx > 1) {
         renderStatus();
         renderBar();
+        renderSourcesDrawer();
         keepFocus(f);
         return;
       }
       renderStatus();
       renderGrid();
       if (!inBar) renderBar();
+      if (!inTiles) renderSourcesDrawer();
       if (inGrid) {
         var rows = gridEl.find('.selector');
         keepFocus(rows[Math.min(gIdx, rows.length - 1)] || null);
@@ -11918,16 +12017,37 @@
         .append(btn('Українська', curLang === 'uk', function () { BB.I18n.setLang('uk'); refresh(); })));
       wrap.append(lang);
 
-      var src = card(ui('Источники', 'Джерела'));
-      src.append(row(ui('Включено', 'Увімкнено'), on + ' / ' + adapters.length));
-      src.append(row(ui('Из ваших плагинов Lampa', 'З ваших плагінів Lampa'), String(installed)));
+      // 2.8.1: where to search — two switches (both on = everything together)
+      var src = card(ui('Где искать', 'Де шукати'));
+      function switchRow(key, title, sub) {
+        var r = $('<div class="bb5-var-row selector"><div class="bb5-var-row__main"><div class="bb5-var-row__top"></div><div class="bb5-var-row__sub"></div></div><span class="bb5-btn bb5-toggle-state"></span></div>');
+        r.find('.bb5-var-row__top').text(title);
+        r.find('.bb5-var-row__sub').text(sub);
+        var badge = r.find('.bb5-toggle-state');
+        function isOn(k) { var v = BB.Storage.get(k, true); return !(v === false || v === 'false'); }
+        function paint() { var v = isOn(key); badge.text(v ? tr('state_on') : tr('state_off')).toggleClass('bb5-btn--primary', v); }
+        paint();
+        r.on('hover:enter click', function () {
+          var other = key === 'use_builtin' ? 'use_installed' : 'use_builtin';
+          var next = !isOn(key);
+          // never both off: switching one off turns the other one on
+          if (!next && !isOn(other)) BB.Storage.set(other, true);
+          BB.Storage.set(key, next);
+          refresh();
+        });
+        return r;
+      }
+      src.append($('<div class="bb5-var-list"></div>')
+        .append(switchRow('use_builtin', ui('Встроенные источники BLUE-BUTTON', 'Вбудовані джерела BLUE-BUTTON'), ui('Lumio, Smotret24, WTCH, Z01, UAKino и др.', 'Lumio, Smotret24, WTCH, Z01, UAKino та ін.')))
+        .append(switchRow('use_installed', ui('Ваши плагины Lampa', 'Ваші плагіни Lampa') + ' (' + installed + ')', ui('Онлайн Мод, FilmUA, Cinema, UAFresh и др.', 'Онлайн Мод, FilmUA, Cinema, UAFresh та ін.'))));
+      src.append(row(ui('Включено источников', 'Увімкнено джерел'), on + ' / ' + adapters.length));
       src.append($('<div class="bb5-bar" style="margin:.7em 0 0"></div>')
         .append(btn(ui('Включить / выключить', 'Увімкнути / вимкнути'), true, goto(function () { openSourcesToggleModal(); })))
         .append(btn(ui('Ваши плагины Lampa', 'Ваші плагіни Lampa'), false, goto(function () { openPluginsModal(); })))
         .append(btn(ui('Добавить свой', 'Додати свій'), false, goto(function () { openAddManualSourceModal(); }))));
       src.append($('<div class="bb5-set-note"></div>').text(ui(
-        'Поиск всегда идёт по всем включённым источникам сразу: встроенным и вашим плагинам Lampa.',
-        'Пошук завжди йде всіма увімкненими джерелами одразу: вбудованими та вашими плагінами Lampa.')));
+        'Оба включены — ищут все вместе. Отдельный источник выключается кнопкой «Включить / выключить».',
+        'Обидва увімкнені — шукають усі разом. Окреме джерело вимикається кнопкою «Увімкнути / вимкнути».')));
       wrap.append(src);
 
       var proxyMode = BB.Storage.get('proxy_mode', BB.DEFAULTS.proxyMode);
@@ -12359,15 +12479,16 @@
       field: { name: ui('Включить / выключить источники', 'Увімкнути / вимкнути джерела'), description: ui('Поиск всегда идёт по всем включённым сразу', 'Пошук завжди йде всіма увімкненими одразу') },
       onChange: function () { openSourcesToggleModal(); }
     });
+    // 2.8.1: where to search — two switches (both on = all together)
     api.addParam({
       component: compId,
-      param: { name: P + 'harvest_on', type: 'trigger', default: true },
-      field: { name: ui('Искать и в ваших плагинах Lampa', 'Шукати й у ваших плагінах Lampa'), description: ui('Онлайн Мод, FilmUA, Cinema, UAFresh и др. — их варианты попадают в общий список', 'Онлайн Мод, FilmUA, Cinema, UAFresh та ін. — їхні варіанти потрапляють у спільний список') }
+      param: { name: P + 'use_builtin', type: 'trigger', default: true },
+      field: { name: ui('Встроенные источники BLUE-BUTTON', 'Вбудовані джерела BLUE-BUTTON'), description: ui('Lumio, Smotret24, WTCH, Z01, UAKino и др.', 'Lumio, Smotret24, WTCH, Z01, UAKino та ін.') }
     });
     api.addParam({
       component: compId,
-      param: { name: P + 'installed_auto', type: 'trigger', default: true },
-      field: { name: ui('Подключать серверы ваших плагинов', 'Підключати сервери ваших плагінів'), description: ui('Lampac, FX, UAKino — без запуска самих плагинов', 'Lampac, FX, UAKino — без запуску самих плагінів') }
+      param: { name: P + 'use_installed', type: 'trigger', default: true },
+      field: { name: ui('Ваши плагины Lampa', 'Ваші плагіни Lampa'), description: ui('Онлайн Мод, FilmUA, Cinema, UAFresh и др. Если выключить оба переключателя — ищут все.', 'Онлайн Мод, FilmUA, Cinema, UAFresh та ін. Якщо вимкнути обидва перемикачі — шукають усі.') }
     });
 
     title(ui('Сеть', 'Мережа'));
