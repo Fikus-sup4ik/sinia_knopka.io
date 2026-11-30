@@ -65,7 +65,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'expected truthy'); }
 
 console.log('BLUE-BUTTON NEXT ' + BB.VERSION + ' — harvest tests');
 
-test('version is 2.8.4', function () { eq(BB.VERSION, '2.8.4'); });
+test('version is 2.8.5', function () { eq(BB.VERSION, '2.8.5'); });
 
 test('plugin list: only real sources, Online Mod once, UAFresh button plugin added', function () {
   var list = H.listVideoPlugins();
@@ -323,6 +323,46 @@ test('2.8.4: "Поддержать автора" is the first item of the Lampa 
   eq(params[0].param.type, 'button');
   ok(/Поддержать автора/.test(params[0].field.name), params[0].field.name);
   delete Lampa.SettingsApi;
+});
+
+// ---- 2.8.5 ----------------------------------------------------------------------------------
+test('2.8.5: a plugin that only adds its own button to the film card is found; bookmarks are never pressed', function () {
+  var pressed = [];
+  function btn(cls, text, onPress) {
+    return { className: cls, text: text, dispatchEvent: function () { pressed.push(text); if (onPress) onPress(); } };
+  }
+  var movie = { id: 27205, title: 'Начало' };
+  components.myplug_online = function MyPlug() {};
+  components.src_a = function SrcA() {};
+  var render = { buttons: [
+    btn('full-start__button selector button--bb3', 'BLUE-BUTTON NEXT'),
+    btn('full-start__button selector view--myplug', 'Мой плагин', function () { Lampa.Activity.push({ url: '', title: 'Онлайн', component: 'myplug_online', movie: movie, page: 1 }); }),
+    btn('full-start__button selector button--book', 'Закладки'),
+    btn('full-start__button selector view--torrent', 'Торренты'),
+    btn('full-start__button selector button--play', 'Смотреть', function () {
+      Lampa.Select.show({ title: 'Источник', items: [{ title: 'Источник A' }, { title: 'Торренты' }], onSelect: function (it) {
+        if (it.title === 'Источник A') Lampa.Activity.push({ component: 'src_a', movie: movie, page: 1 });
+        else pressed.push('TORRENT CHOICE');
+      } });
+    })
+  ] };
+  var fake$ = function (x) {
+    if (x === render) return { find: function () { return { each: function (cb) { render.buttons.forEach(function (b) { cb.call(b); }); } }; } };
+    return { text: function () { return x.text; } };
+  };
+  global.jQuery = fake$;
+  global.document = { createEvent: function () { return { initEvent: function () {} }; } };
+  Lampa.Select = { show: function () {}, close: function () {} };
+  H.setCardContext(render, movie);
+  var list = H.listVideoPlugins();
+  var byComp = {};
+  list.forEach(function (p) { byComp[p.entry.component] = p; });
+  ok(byComp.myplug_online && byComp.myplug_online.name === 'Мой плагин', 'button plugin found: ' + JSON.stringify(Object.keys(byComp)));
+  ok(byComp.src_a, 'source chosen from the button menu found');
+  ok(pressed.indexOf('Закладки') === -1 && pressed.indexOf('Торренты') === -1 && pressed.indexOf('TORRENT CHOICE') === -1, 'pressed: ' + pressed.join(','));
+  ok(pressed.indexOf('BLUE-BUTTON NEXT') === -1, 'own button not pressed');
+  eq(byComp.myplug_online.buildParams(movie).component, 'myplug_online');
+  delete global.jQuery; delete global.document;
 });
 
 test('2.8.0: settings window title has no stale version', function () {

@@ -1,6 +1,6 @@
 /*
  * ============================================================================
- * BLUE-BUTTON NEXT 2.8.4 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
+ * BLUE-BUTTON NEXT 2.8.5 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
  * ============================================================================
  * Strict ES5 single-file bundle (40 modules). The src/ tree is not in this repository:
  * modules are replaced in place with tools/splice_module.js (see CHANGELOG.md).
@@ -29,9 +29,9 @@
   'use strict';
   var BB = root.BB8 = root.BB8 || {};
 
-  BB.VERSION = '2.8.4';
+  BB.VERSION = '2.8.5';
   BB.EDITION = 'FULL';
-  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.8.4';
+  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.8.5';
   // IDs stay unchanged so saved settings, enabled-source maps and tokens survive the upgrade.
   BB.PLUGIN_ID = 'blue_button_next_v2_full';
   BB.COMPONENT_ID = 'blue_button_next_v2_aggregator';
@@ -8163,6 +8163,7 @@
     lampacForce: null, // { movieId, bal } while one Lampac window starts
     summary: {},       // pluginId -> { name, items, windows, notes: [] }
     skipped: [],
+    card: null,        // 2.8.5: { render, movie } of the film card BLUE-BUTTON was opened from
     log: []
   };
 
@@ -8240,10 +8241,90 @@
     for (var b = 0; b < BUTTON_PLUGINS.length; b++) {
       var bp = BUTTON_PLUGINS[b];
       if (seenComp[bp.component] || typeof getCtor(bp.component) !== 'function') continue;
+      seenComp[bp.component] = true;
       out.push({ id: 'harv_' + safeId(bp.component), name: bp.name, entry: { component: bp.component }, kind: 'button', buildParams: bp.params });
+    }
+    // 2.8.5: any other plugin that only puts its own button on the film card (owner: "чому воно
+    // не шукає серед тих, які в мене встановлено") — found by pressing that button in a sandbox
+    var found = probeCardButtons();
+    for (var c = 0; c < found.length; c++) {
+      if (seenComp[found[c].component]) continue;
+      seenComp[found[c].component] = true;
+      (function (fb) {
+        out.push({ id: 'harv_' + safeId(fb.component), name: fb.name, entry: { component: fb.component }, kind: 'button',
+          buildParams: function (movie) { var p = {}; for (var k in fb.params) if (Object.prototype.hasOwnProperty.call(fb.params, k)) p[k] = fb.params[k]; if (movie) p.movie = movie; return p; } });
+      })(found[c]);
     }
     state.skipped = skipped;
     return out;
+  }
+
+  // ------------------------------------------------------------------ card buttons (2.8.5)
+  // The film card the user came from (set by the BLUE-BUTTON button on that card).
+  function setCardContext(render, movie) {
+    state.card = { render: render, movie: movie || null, probedFor: null, found: [] };
+  }
+
+  // Buttons that change something (bookmarks, likes, subscriptions, menus) are never pressed;
+  // only buttons that look like "watch / online / a source" are.
+  var BTN_SKIP_RE = /button--bb3|torrent|trailer|book|bookmark|subscribe|reaction|option|rate|like|share|favo|closed|закладк|избран|обран|трейлер|торрент|подпис|підпис|реакц|оцен|нравит/i;
+  var BTN_TAKE_RE = /online|онлайн|смотр|дивит|watch|play|source|источ|джерел|view--|кино|кіно|cinema|film|фильм|фільм|hd|rezka|lampac|uakino|filmix/i;
+  // components that are not online sources
+  var DENY_COMP_RE = /^(?:full|torrents?|trailers?|iptv|actor|actors|person|category|category_full|favorite|bookmarks|settings|search|main|feed|timetable|relise|subscribes|mytorrents|about)$/i;
+
+  function probeCardButtons() {
+    var ctx = state.card;
+    var $ = jq();
+    if (!ctx || !ctx.render || !$) return [];
+    var movieId = ctx.movie && ctx.movie.id;
+    if (ctx.probedFor === movieId && ctx.probedFor !== null) return ctx.found;
+    ctx.probedFor = movieId;
+    ctx.found = [];
+    var Lm = L();
+    var seenBtn = [];
+    var $btns = $(ctx.render).find('.full-start__button, .full-start-new__buttons .selector, .full-start__buttons .selector');
+    $btns.each(function () {
+      var el = this;
+      if (seenBtn.indexOf(el) !== -1) return;
+      seenBtn.push(el);
+      var cls = String(el.className || '');
+      var text = String($(el).text() || '').replace(/\s+/g, ' ').trim();
+      var probe = cls + ' ' + text;
+      if (BTN_SKIP_RE.test(probe) || EXCLUDE_NAME_RE.test(probe) || !BTN_TAKE_RE.test(probe)) return;
+      var pushes = [], selects = [];
+      var capture = function (params) { if (params && params.component) pushes.push(params); };
+      var patches = controllerPatches(null);
+      patches.push({ obj: Lm.Activity, key: 'push', fn: capture });
+      patches.push({ obj: Lm.Activity, key: 'replace', fn: capture });
+      if (Lm.Select) patches.push({ obj: Lm.Select, key: 'show', fn: function (p) { selects.push(p); } });
+      if (Lm.Player) patches.push({ obj: Lm.Player, key: 'play', fn: noop }, { obj: Lm.Player, key: 'playlist', fn: noop });
+      if (Lm.Noty) patches.push({ obj: Lm.Noty, key: 'show', fn: noop });
+      if (Lm.Loading) patches.push({ obj: Lm.Loading, key: 'start', fn: noop });
+      try {
+        withPatches(patches, function () { press(el); });
+        // a button that first asks "which source?" (Lampa.Select): each choice that opens a source
+        if (!pushes.length && selects.length && selects[0] && Array.isArray(selects[0].items) && typeof selects[0].onSelect === 'function') {
+          var items = selects[0].items;
+          for (var i = 0; i < items.length && i < 8; i++) {
+            if (!items[i] || items[i].separator || BTN_SKIP_RE.test(String(items[i].title || ''))) continue;
+            (function (it) { withPatches(patches, function () { selects[0].onSelect(it); }); })(items[i]);
+          }
+        }
+      } catch (e) { log('кнопка «' + text + '»: ' + (e && e.message)); }
+      for (var p = 0; p < pushes.length; p++) {
+        var prm = pushes[p];
+        var comp = String(prm.component);
+        if (DENY_COMP_RE.test(comp) || comp === BB.COMPONENT_ID || typeof getCtor(comp) !== 'function') continue;
+        var dup = false;
+        for (var d = 0; d < ctx.found.length; d++) if (ctx.found[d].component === comp) dup = true;
+        if (dup) continue;
+        var movieTitle = ctx.movie && (ctx.movie.title || ctx.movie.name);
+        var name = String(text || (prm.title && prm.title !== movieTitle ? prm.title : comp)).replace(/<[^>]*>/g, '').trim().substr(0, 40) || comp;
+        ctx.found.push({ component: comp, name: name, params: prm });
+        log('кнопка на карточке: «' + name + '» -> ' + comp);
+      }
+    });
+    return ctx.found;
   }
 
   function objValues(o) { var r = []; for (var k in o) if (Object.prototype.hasOwnProperty.call(o, k)) r.push(o[k]); return r; }
@@ -9186,6 +9267,7 @@
 
   BB.PluginHarvest = {
     listVideoPlugins: listVideoPlugins,
+    setCardContext: setCardContext,
     refreshAdapters: refreshAdapters,
     searchPlugin: searchPlugin,
     play: play,
@@ -12137,7 +12219,7 @@
       }
       src.append($('<div class="bb5-var-list"></div>')
         .append(switchRow('use_builtin', ui('Встроенные источники BLUE-BUTTON', 'Вбудовані джерела BLUE-BUTTON'), ui('Lumio, Smotret24, WTCH, Z01, UAKino и др.', 'Lumio, Smotret24, WTCH, Z01, UAKino та ін.')))
-        .append(switchRow('use_installed', ui('Ваши плагины Lampa', 'Ваші плагіни Lampa') + ' (' + installed + ')', ui('Онлайн Мод, FilmUA, Cinema, UAFresh и др.', 'Онлайн Мод, FilmUA, Cinema, UAFresh та ін.'))));
+        .append(switchRow('use_installed', ui('Ваши плагины Lampa', 'Ваші плагіни Lampa') + ' (' + installed + ')', ui('Любые онлайн-плагины, установленные в вашей Lampa', 'Будь-які онлайн-плагіни, встановлені у вашій Lampa'))));
       src.append(row(ui('Включено источников', 'Увімкнено джерел'), on + ' / ' + adapters.length));
       src.append($('<div class="bb5-bar" style="margin:.7em 0 0"></div>')
         .append(btn(ui('Включить / выключить', 'Увімкнути / вимкнути'), true, goto(function () { openSourcesToggleModal(); })))
@@ -12630,7 +12712,7 @@
     api.addParam({
       component: compId,
       param: { name: P + 'use_installed', type: 'trigger', default: true },
-      field: { name: ui('Ваши плагины Lampa', 'Ваші плагіни Lampa'), description: ui('Онлайн Мод, FilmUA, Cinema, UAFresh и др. Если выключить оба переключателя — ищут все.', 'Онлайн Мод, FilmUA, Cinema, UAFresh та ін. Якщо вимкнути обидва перемикачі — шукають усі.') }
+      field: { name: ui('Ваши плагины Lampa', 'Ваші плагіни Lampa'), description: ui('Любые онлайн-плагины, установленные в вашей Lampa: и те, что есть в меню плагина, и те, что добавляют свою кнопку на карточку фильма. Если выключить оба переключателя — ищут все.', 'Будь-які онлайн-плагіни, встановлені у вашій Lampa: і ті, що є в меню плагіна, і ті, що додають свою кнопку на картку фільму. Якщо вимкнути обидва перемикачі — шукають усі.') }
     });
 
     title(ui('Сеть', 'Мережа'));
@@ -12689,6 +12771,10 @@
         );
 
         btn.on('hover:enter click', function () {
+          // 2.8.5: the card's other buttons tell which source plugins are installed
+          if (BB.PluginHarvest && BB.PluginHarvest.setCardContext) {
+            try { BB.PluginHarvest.setCardContext(render, movie); } catch (eCtx) {}
+          }
           root.Lampa.Activity.push({
             url: '',
             title: movie.title || movie.name || 'BLUE-BUTTON NEXT',
