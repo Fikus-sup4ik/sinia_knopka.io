@@ -1,6 +1,6 @@
 /*
  * ============================================================================
- * BLUE-BUTTON NEXT 2.8.1 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
+ * BLUE-BUTTON NEXT 2.8.2 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
  * ============================================================================
  * Strict ES5 single-file bundle (40 modules). The src/ tree is not in this repository:
  * modules are replaced in place with tools/splice_module.js (see CHANGELOG.md).
@@ -29,9 +29,9 @@
   'use strict';
   var BB = root.BB8 = root.BB8 || {};
 
-  BB.VERSION = '2.8.1';
+  BB.VERSION = '2.8.2';
   BB.EDITION = 'FULL';
-  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.8.1';
+  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.8.2';
   // IDs stay unchanged so saved settings, enabled-source maps and tokens survive the upgrade.
   BB.PLUGIN_ID = 'blue_button_next_v2_full';
   BB.COMPONENT_ID = 'blue_button_next_v2_aggregator';
@@ -10743,6 +10743,30 @@
       '.bb5-folder__title{margin-top:.75em;font-size:1.08em;font-weight:800;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
       '.bb5-folder__meta{margin-top:.3em;font-size:.82em;opacity:.7;font-weight:600}',
 
+      // 2.8.2: the poster cards of 2.7.x are back (owner: "плиточки старі віднови"), 4 per row
+      '.bb5-cards{grid-column:1/-1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1.15em;margin:.1em 0 .4em}',
+      '@media(max-width:1280px){.bb5-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}',
+      '@media(max-width:860px){.bb5-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}',
+      '@media(max-width:540px){.bb5-cards{grid-template-columns:1fr}}',
+      '.bb5-card{border-radius:.9em;overflow:hidden;background:rgba(15,23,42,.72);border:1px solid rgba(255,255,255,.12);cursor:pointer;transition:transform .16s ease,border-color .16s ease}',
+      '.bb5-card.focus,.bb5-card:hover{transform:scale(1.028);border-color:#fff;box-shadow:0 12px 28px rgba(0,0,0,.55),0 0 0 .18em rgba(96,165,250,.9);background:rgba(30,41,59,.88)}',
+      '.bb5-card__poster{position:relative;width:100%;padding-top:56.25%;background:linear-gradient(135deg,#18233a 0%,#0f172a 100%);overflow:hidden}',
+      '.bb5-card__img{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;opacity:.88}',
+      '.bb5-card__shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,12,22,.12) 0%,rgba(8,12,22,.72) 100%)}',
+      '.bb5-card__play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:3.2em;height:3.2em;border-radius:50%;background:rgba(15,23,42,.72);border:2px solid rgba(255,255,255,.88);color:#fff;display:flex;align-items:center;justify-content:center;transition:transform .16s ease,background .16s ease}',
+      '.bb5-card__play svg{width:1.4em;height:1.4em;margin-left:.15em}',
+      '.bb5-card.focus .bb5-card__play,.bb5-card:hover .bb5-card__play{background:#2563eb;border-color:#fff;transform:translate(-50%,-50%) scale(1.1)}',
+      '.bb5-card__epnum{position:absolute;top:.55em;left:.65em;padding:.18em .55em;border-radius:.4em;background:rgba(0,0,0,.74);font-size:.82em;font-weight:800;color:#fff}',
+      '.bb5-card__qbadge{position:absolute;top:.55em;right:.65em;padding:.2em .55em;border-radius:.4em;background:rgba(16,185,129,.92);color:#042f2e;font-size:.8em;font-weight:800}',
+      '.bb5-card__qbadge--4k{background:rgba(37,99,235,.95);color:#fff}',
+      '.bb5-card__qbadge--hd{background:rgba(14,165,233,.92);color:#082f49}',
+      '.bb5-card__qbadge--sd{background:rgba(245,158,11,.92);color:#451a03}',
+      '.bb5-card__srcbadge{position:absolute;bottom:.55em;right:.65em;padding:.2em .6em;border-radius:.4em;background:rgba(15,23,42,.85);border:1px solid rgba(255,255,255,.18);font-size:.76em;font-weight:600;color:#e2e8f0}',
+      '.bb5-card__body{padding:.78em .9em .88em}',
+      '.bb5-card__title{font-size:1.02em;font-weight:700;line-height:1.28;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.bb5-card__sub{margin-top:.32em;font-size:.84em;opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.bb5-card__src{margin-top:.24em;font-size:.78em;opacity:.68;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+
       // season tiles
       '.bb5-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5em,1fr));gap:.6em}',
       '.bb5-tile{padding:.9em 1em;border-radius:.8em;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);cursor:pointer;transition:transform .12s ease,background .12s ease}',
@@ -11432,11 +11456,11 @@
     function qInfo(item) {
       var r = Number(item && item.qualityRank || 0);
       if (!r && item && item.quality) { var m = /(\d{3,4})/.exec(String(item.quality)); if (m) r = Number(m[1]); else if (/4k|uhd/i.test(item.quality)) r = 2160; }
-      if (r >= 2160) return { key: '4k', cls: 'bb5-q bb5-q--4k', txt: '4K', sec: '4K · Ultra HD', order: 6 };
+      if (r >= 2160) return { key: '4k', cls: 'bb5-q bb5-q--4k', txt: '4K', sec: '4K · 2160p', order: 6 };
       if (r >= 1440) return { key: '2k', cls: 'bb5-q bb5-q--2k', txt: '2K', sec: '2K · 1440p', order: 5 };
       if (r >= 1080) return { key: 'fhd', cls: 'bb5-q bb5-q--fhd', txt: '1080', sec: 'Full HD · 1080p', order: 4 };
       if (r >= 720) return { key: 'hd', cls: 'bb5-q bb5-q--hd', txt: '720', sec: 'HD · 720p', order: 3 };
-      if (r > 0) return { key: 'sd', cls: 'bb5-q bb5-q--sd', txt: String(r), sec: 'SD', order: 2 };
+      if (r > 0) return { key: 'sd', cls: 'bb5-q bb5-q--sd', txt: String(r), sec: 'SD · ' + r + 'p', order: 2 };
       return { key: 'unk', cls: 'bb5-q', txt: '?', sec: ui('Качество не указано', 'Якість не вказана'), order: 1 };
     }
 
@@ -11480,6 +11504,48 @@
       bindTvFocus(row);
       row.on('hover:enter click', wrapAction(function () { playItem(item, list); }));
       return row;
+    }
+
+    // 2.8.2: poster card of 2.7.x — picture of the film, ▶, quality badge, source badge,
+    // then title / voice · format / source · quality · language
+    function cardBadgeClass(q) {
+      if (q.key === '4k') return 'bb5-card__qbadge bb5-card__qbadge--4k';
+      if (q.key === '2k' || q.key === 'fhd') return 'bb5-card__qbadge';
+      if (q.key === 'hd') return 'bb5-card__qbadge bb5-card__qbadge--hd';
+      return 'bb5-card__qbadge bb5-card__qbadge--sd';
+    }
+
+    function posterCard(item, list, opts) {
+      var o = opts || {};
+      var q = qInfo(item);
+      var qText = q.key === 'unk' ? tr('q_unknown') : (item.quality && item.quality !== 'Unknown' ? item.quality : q.txt);
+      var lang = String(item.language || 'ru').toUpperCase();
+      var el = $(
+        '<div class="bb5-card selector">' +
+          '<div class="bb5-card__poster">' +
+            (cardThumbUrl ? '<img class="bb5-card__img" loading="lazy" decoding="async" src="' + BB.Utils.escapeHtml(cardThumbUrl) + '" alt=""/>' : '') +
+            '<div class="bb5-card__shade"></div>' +
+            '<div class="bb5-card__play">' + ICON.play + '</div>' +
+            (o.epLabel ? '<div class="bb5-card__epnum"></div>' : '') +
+            '<div class="' + cardBadgeClass(q) + '"></div>' +
+            '<div class="bb5-card__srcbadge"></div>' +
+          '</div>' +
+          '<div class="bb5-card__body">' +
+            '<div class="bb5-card__title"></div>' +
+            '<div class="bb5-card__sub"></div>' +
+            '<div class="bb5-card__src"></div>' +
+          '</div>' +
+        '</div>'
+      );
+      if (o.epLabel) el.find('.bb5-card__epnum').text(o.epLabel);
+      el.find('.bb5-card__qbadge').text(qText);
+      el.find('.bb5-card__srcbadge').text(sourceText(item.sourceName));
+      el.find('.bb5-card__title').text(o.title || card.title || card.name || item.title || '');
+      el.find('.bb5-card__sub').text(o.sub || (voiceText(item) + ' · ' + String(item.format || 'hls').toUpperCase()));
+      el.find('.bb5-card__src').text(o.src || (sourceText(item.sourceName) + ' · ' + qText + ' · ' + lang));
+      bindTvFocus(el);
+      el.on('hover:enter click', wrapAction(o.onEnter || function () { playItem(item, list); }));
+      return el;
     }
 
     function navRow(iconHtml, color, title, sub, onEnter) {
@@ -11709,40 +11775,34 @@
         if (seriesNav.level === 'episodes') {
           var eps = getEpisodesForSourceSeason(allItems, seriesNav.sourceId, seriesNav.season);
           if (!eps.length) { gridEl.append(emptyBlock()); return; }
+          // 2.8.2: episodes as the poster cards of 2.7.x
+          var epCards = $('<div class="bb5-cards"></div>');
           for (var ei = 0; ei < eps.length; ei++) {
             (function (ep) {
               var best = ep.bestItem;
-              var q = qInfo(best);
               var vCount = ep.variants.length;
-              var row = $(
-                '<div class="bb5-row selector">' +
-                  '<div class="bb5-ep"></div>' +
-                  '<div class="bb5-row__body"><div class="bb5-row__title"></div><div class="bb5-row__sub"></div></div>' +
-                  '<div class="bb5-row__tags">' + (q.key !== 'unk' ? '<span class="bb5-tag">' + BB.Utils.escapeHtml(q.txt) + '</span>' : '') + '</div>' +
-                  '<div class="bb5-row__go">' + (vCount > 1 ? ICON.next : ICON.play) + '</div>' +
-                '</div>'
-              );
-              row.find('.bb5-ep').text(ep.seLabel || ('E' + ep.episode));
               // "Ведьмак (1 серия)" only repeats the number -> not shown
               var epName = String(ep.episodeTitle || '').trim();
               if (/(?:сери[яи]|серія|episode|епізод|эпизод)\s*\d|\d+\s*(?:сери[яи]|серія)/i.test(epName)) epName = '';
-              row.find('.bb5-row__title').text(tr('episode_n') + ' ' + ep.episode + (epName ? ' — ' + epName : ''));
-              row.find('.bb5-row__sub').text(vCount > 1
-                ? (vCount + ' ' + plural(vCount, ui('вариант', 'варіант'), ui('варианта', 'варіанти'), ui('вариантов', 'варіантів')) + ' · ' + voiceText(best))
-                : voiceText(best));
-              bindTvFocus(row);
-              row.on('hover:enter click', wrapAction(function () {
-                if (vCount === 1) { playItem(best, ep.variants); return; }
-                seriesNav.level = 'variants';
-                seriesNav.episode = ep.episode;
-                activeFilter.quality = 'all';
-                activeFilter.voice = 'all';
-                renderAllVisible();
-                syncController(true);
+              epCards.append(posterCard(best, ep.variants, {
+                epLabel: ep.seLabel || ('E' + ep.episode),
+                title: tr('episode_n') + ' ' + ep.episode + (epName ? ' — ' + epName : ''),
+                sub: vCount > 1
+                  ? (vCount + ' ' + plural(vCount, ui('вариант', 'варіант'), ui('варианта', 'варіанти'), ui('вариантов', 'варіантів')) + ' · ' + voiceText(best))
+                  : (voiceText(best) + ' · ' + String(best.format || 'hls').toUpperCase()),
+                onEnter: function () {
+                  if (vCount === 1) { playItem(best, ep.variants); return; }
+                  seriesNav.level = 'variants';
+                  seriesNav.episode = ep.episode;
+                  activeFilter.quality = 'all';
+                  activeFilter.voice = 'all';
+                  renderAllVisible();
+                  syncController(true);
+                }
               }));
-              gridEl.append(row);
             })(eps[ei]);
           }
+          gridEl.append(epCards);
           return;
         }
 
@@ -11766,7 +11826,9 @@
       for (var g = 0; g < order.length; g++) {
         var grp = groups[order[g]];
         if (order.length > 1) gridEl.append($('<div class="bb5-sec"></div>').append($('<span></span>').text(grp.info.sec)).append($('<b></b>').text(String(grp.items.length))));
-        for (var gi = 0; gi < grp.items.length; gi++) gridEl.append(variantRow(grp.items[gi], filtered));
+        var cardsEl = $('<div class="bb5-cards"></div>');
+        for (var gi = 0; gi < grp.items.length; gi++) cardsEl.append(posterCard(grp.items[gi], filtered));
+        gridEl.append(cardsEl);
       }
     }
 
