@@ -65,7 +65,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'expected truthy'); }
 
 console.log('BLUE-BUTTON NEXT ' + BB.VERSION + ' — harvest tests');
 
-test('version is 2.8.3', function () { eq(BB.VERSION, '2.8.3'); });
+test('version is 2.8.4', function () { eq(BB.VERSION, '2.8.4'); });
 
 test('plugin list: only real sources, Online Mod once, UAFresh button plugin added', function () {
   var list = H.listVideoPlugins();
@@ -308,6 +308,21 @@ test('2.8.3: the whole search ends within ~12 s and the list opens only when it 
   for (var k in BB.SOURCE_TIMEOUTS) {
     if (k === 'harvest' || k === 'harvestSeries') ok(BB.SOURCE_TIMEOUTS[k] < BB.SEARCH_HARD_LIMIT_MS, k);
   }
+});
+
+// ---- 2.8.4 ----------------------------------------------------------------------------------
+test('2.8.4: the author\'s QR code is embedded and equals assets/support_qr.png', function () {
+  var png = fs.readFileSync(path.join(__dirname, '..', 'assets', 'support_qr.png')).toString('base64');
+  eq(BB.ASSETS.SUPPORT_QR, 'data:image/png;base64,' + png);
+  ok(typeof BB.UI.openSupportModal === 'function', 'support window');
+});
+test('2.8.4: "Поддержать автора" is the first item of the Lampa settings', function () {
+  var params = [];
+  Lampa.SettingsApi = { addComponent: function () {}, addParam: function (p) { params.push(p); } };
+  BB.UI.registerSettings();
+  eq(params[0].param.type, 'button');
+  ok(/Поддержать автора/.test(params[0].field.name), params[0].field.name);
+  delete Lampa.SettingsApi;
 });
 
 test('2.8.0: settings window title has no stale version', function () {
