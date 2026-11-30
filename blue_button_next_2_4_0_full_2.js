@@ -1,6 +1,6 @@
 /*
  * ============================================================================
- * BLUE-BUTTON NEXT 2.8.2 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
+ * BLUE-BUTTON NEXT 2.8.3 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
  * ============================================================================
  * Strict ES5 single-file bundle (40 modules). The src/ tree is not in this repository:
  * modules are replaced in place with tools/splice_module.js (see CHANGELOG.md).
@@ -29,9 +29,9 @@
   'use strict';
   var BB = root.BB8 = root.BB8 || {};
 
-  BB.VERSION = '2.8.2';
+  BB.VERSION = '2.8.3';
   BB.EDITION = 'FULL';
-  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.8.2';
+  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.8.3';
   // IDs stay unchanged so saved settings, enabled-source maps and tokens survive the upgrade.
   BB.PLUGIN_ID = 'blue_button_next_v2_full';
   BB.COMPONENT_ID = 'blue_button_next_v2_aggregator';
@@ -73,8 +73,8 @@
     gpbx: 30000,
     lumavision: 30000,
     uakino_api: 25000,
-    harvest: 35000, // installed plugins run in hidden windows (2.8.0: results are shown while they work)
-    harvestSeries: 45000, // series also open other seasons/voices (stays under SEARCH_HARD_LIMIT_MS)
+    harvest: 11000, // 2.8.3: whole search fits in SEARCH_HARD_LIMIT_MS (owner: "максимум 10–13 секунд")
+    harvestSeries: 11000, // series open other seasons/voices only while time is left
     onlinemod_rezka: 25000,
     fx_filmix: 20000,
     onlinemod_cdnvideohub: 20000,
@@ -93,10 +93,15 @@
   // Hard ceiling for a whole search session; after it every unfinished source is flushed as PARTIAL.
   // 2.8.0: 60 -> 50 s; the list is shown as soon as the first variants arrive, so the user does
   // not wait for this limit any more — it only stops sources that never answer.
-  BB.SEARCH_HARD_LIMIT_MS = 50000;
+  // 2.8.3: 12 s for the whole search (owner: "зайшов — воно вже знайшло, максимум 10–13 секунд").
+  // A source that has not finished by then gives what it has found so far.
+  BB.SEARCH_HARD_LIMIT_MS = 12000;
 
   // 2.8.0: the list opens by itself when this many variants are found, or when the first variant
   // has been on hand for REVEAL_AFTER_MS; everything found later is added to the open list.
+  // 2.8.3: the list is NOT opened while the search runs (owner asked for a finished list).
+  // "Показать сейчас" on the search screen still opens it earlier on demand.
+  BB.AUTO_REVEAL = false;
   BB.REVEAL_MIN_ITEMS = 12;
   BB.REVEAL_AFTER_MS = 2500;
 
@@ -3957,12 +3962,14 @@
     var base = Number(globalTimeoutMs || BB.Storage.get('timeout_ms', BB.DEFAULTS.timeoutMs)) || BB.DEFAULTS.timeoutMs;
     var perSource = BB.SOURCE_TIMEOUTS && BB.SOURCE_TIMEOUTS[adapterId];
     if (!perSource && /^harv_/.test(String(adapterId))) perSource = BB.SOURCE_TIMEOUTS.harvest || 40000;
-    if (!perSource) return base;
+    // 2.8.3: no source may run past the whole-search limit (12 s)
+    var cap = Math.max(2000, (BB.SEARCH_HARD_LIMIT_MS || 60000) - 500);
+    if (!perSource) return Math.min(base, cap);
     // Scale proportionally if user changed global timeout, keeping per-source differentiation
     if (base !== BB.DEFAULTS.timeoutMs) {
-      return Math.max(2000, Math.min(base, perSource));
+      return Math.min(cap, Math.max(2000, Math.min(base, perSource)));
     }
-    return perSource;
+    return Math.min(cap, perSource);
   }
 
   function createSession(card, options) {
@@ -4002,7 +4009,7 @@
     function start() {
       if (BB.InstalledSources && !BB.InstalledSources.isReady() && BB.Storage.get('installed_auto', true) !== false) {
         bus.emit('search:discovery', { query: query });
-        BB.InstalledSources.whenReady(8000, function () {
+        BB.InstalledSources.whenReady(2000, function () { // 2.8.3: 8 -> 2 s (the scan is normally done at start)
           if (!cancelToken.cancelled) startNow();
         });
         return;
@@ -4255,7 +4262,7 @@
           : resolveAdapterTimeout(adapter.id, globalTimeoutMs);
         // 2.7.1: a series opens other seasons/voices of the installed plugin -> longer budget
         if (query.isSerial && /^harv_/.test(String(adapter.id)) && !opts.timeoutMs && BB.SOURCE_TIMEOUTS.harvestSeries) {
-          adapterTimeout = Math.max(adapterTimeout, BB.SOURCE_TIMEOUTS.harvestSeries);
+          adapterTimeout = Math.min(Math.max(adapterTimeout, BB.SOURCE_TIMEOUTS.harvestSeries), (BB.SEARCH_HARD_LIMIT_MS || 60000) - 500);
         }
 
         statuses[adapter.id].state = 'LOADING';
@@ -8129,7 +8136,7 @@
   var QUIET_MS = 1100;              // 2.8.0: 1800 -> 1100 (rows of a settled window are read sooner)
   var MIN_EMPTY_MS = 9000;          // "nothing found" only after this long without an error text
   var FOLDER_FOLLOW_MAX = 2;
-  var LAMPAC_GATE_MS = 8000;
+  var LAMPAC_GATE_MS = 4000;        // 2.8.3: 8 -> 4 s, the whole search now has 12 s
 
   // Plugins that open from a card button instead of the Manifest (facts: see header)
   var BUTTON_PLUGINS = [
@@ -11897,7 +11904,7 @@
       function isCurrent() { return !destroyed && activeSessionId === curSession.sessionId; }
 
       function maybeReveal() {
-        if (resultsRevealed || !isCurrent()) return;
+        if (resultsRevealed || !isCurrent() || !BB.AUTO_REVEAL) return; // 2.8.3: only on demand
         var n = curSession.getItems().length;
         if (n >= (BB.REVEAL_MIN_ITEMS || 12)) { revealResults(false); return; }
         if (n > 0 && !revealTimer) {

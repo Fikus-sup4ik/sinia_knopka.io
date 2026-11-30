@@ -42,7 +42,7 @@
   var QUIET_MS = 1100;              // 2.8.0: 1800 -> 1100 (rows of a settled window are read sooner)
   var MIN_EMPTY_MS = 9000;          // "nothing found" only after this long without an error text
   var FOLDER_FOLLOW_MAX = 2;
-  var LAMPAC_GATE_MS = 8000;
+  var LAMPAC_GATE_MS = 4000;        // 2.8.3: 8 -> 4 s, the whole search now has 12 s
 
   // Plugins that open from a card button instead of the Manifest (facts: see header)
   var BUTTON_PLUGINS = [

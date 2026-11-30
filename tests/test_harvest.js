@@ -65,7 +65,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'expected truthy'); }
 
 console.log('BLUE-BUTTON NEXT ' + BB.VERSION + ' — harvest tests');
 
-test('version is 2.8.2', function () { eq(BB.VERSION, '2.8.2'); });
+test('version is 2.8.3', function () { eq(BB.VERSION, '2.8.3'); });
 
 test('plugin list: only real sources, Online Mod once, UAFresh button plugin added', function () {
   var list = H.listVideoPlugins();
@@ -218,7 +218,7 @@ test('task pool never runs more than 4 at once and reports idle once', function 
 
 test('series harvest budget stays under the global hard limit', function () {
   ok(BB.SOURCE_TIMEOUTS.harvestSeries < BB.SEARCH_HARD_LIMIT_MS, 'harvestSeries < hard limit');
-  eq(BB.SOURCE_TIMEOUTS.harvest, 35000);
+  eq(BB.SOURCE_TIMEOUTS.harvest, 11000);
 });
 
 // ---- 2.8.0 ----------------------------------------------------------------------------------
@@ -295,6 +295,19 @@ test('2.8.1: the two switches are in Lampa settings', function () {
   var names = params.map(function (p) { return p.param.name || ''; });
   ok(names.indexOf('bb9_use_builtin') !== -1 && names.indexOf('bb9_use_installed') !== -1, names.join(','));
   delete Lampa.SettingsApi;
+});
+
+// ---- 2.8.3 ----------------------------------------------------------------------------------
+test('2.8.3: the whole search ends within ~12 s and the list opens only when it is finished', function () {
+  ok(BB.SEARCH_HARD_LIMIT_MS <= 13000, 'hard limit ' + BB.SEARCH_HARD_LIMIT_MS);
+  eq(BB.AUTO_REVEAL, false);
+  ['smotret24', 'lumio', 'harv_online_mod', 'uakino_api', 'no_such_source'].forEach(function (id) {
+    var t = BB.SearchEngine.resolveAdapterTimeout(id);
+    ok(t <= BB.SEARCH_HARD_LIMIT_MS - 500, id + ' budget ' + t);
+  });
+  for (var k in BB.SOURCE_TIMEOUTS) {
+    if (k === 'harvest' || k === 'harvestSeries') ok(BB.SOURCE_TIMEOUTS[k] < BB.SEARCH_HARD_LIMIT_MS, k);
+  }
 });
 
 test('2.8.0: settings window title has no stale version', function () {
