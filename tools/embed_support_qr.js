@@ -3,7 +3,7 @@
 var fs = require('fs');
 var path = require('path');
 var root = path.join(__dirname, '..');
-var bundlePath = path.join(root, 'blue_button_next_2_4_0_full_2.js');
+var bundlePath = path.join(root, 'blue_button');
 var b64 = fs.readFileSync(path.join(root, 'assets', 'support_qr.png')).toString('base64');
 var head = '// ==================== MODULE: src/ui/support_asset.js ====================';
 var block = head + '\n' +

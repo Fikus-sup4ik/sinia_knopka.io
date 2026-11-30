@@ -1,6 +1,6 @@
 # PluginHarvest — результаты установленных плагинов в общем списке
 
-Модуль: `src/discovery/plugin_harvest.js` (вставлен в бандл `blue_button_next_2_4_0_full_2.js`).
+Модуль: `src/discovery/plugin_harvest.js` (вставлен в бандл `blue_button`).
 Выключатель: настройка «bb9_harvest_on» (по умолчанию включено).
 
 ## Как это работает

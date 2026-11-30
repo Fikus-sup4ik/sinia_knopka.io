@@ -2,7 +2,7 @@
 // Comments, string literals and regex literals are blanked first, then the code is scanned.
 // usage: node tests/check_es5.js <file.js>
 var fs = require('fs');
-var file = process.argv[2] || 'blue_button_next_2_4_0_full_2.js';
+var file = process.argv[2] || 'blue_button';
 var src = fs.readFileSync(file, 'utf8');
 
 function blank(s) {

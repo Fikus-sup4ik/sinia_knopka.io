@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")/.."
 echo "== ES5 check of the bundle"
-node tests/check_es5.js blue_button_next_2_4_0_full_2.js
+node tests/check_es5.js blue_button
 echo "== ES5 check of the harvest module source"
 node tests/check_es5.js src/discovery/plugin_harvest.js
 echo "== ES5 checker self-test"

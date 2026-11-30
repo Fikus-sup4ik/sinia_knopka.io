@@ -3,7 +3,7 @@
 // usage: node tests/test_harvest.js [bundle.js]
 var path = require('path');
 var fs = require('fs');
-var bundle = path.resolve(process.argv[2] || path.join(__dirname, '..', 'blue_button_next_2_4_0_full_2.js'));
+var bundle = path.resolve(process.argv[2] || path.join(__dirname, '..', 'blue_button'));
 
 // ---- minimal browser-ish globals ------------------------------------------------------------
 var ls = {};
