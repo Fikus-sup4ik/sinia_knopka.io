@@ -1,6 +1,6 @@
 // ==================== MODULE: src/discovery/plugin_harvest.js ====================
 /*
- * BLUE-BUTTON NEXT 2.7.1 — Harvest results of installed online plugins into the common list
+ * BLUE-BUTTON NEXT 2.8.0 — Harvest results of installed online plugins into the common list
  * Strict ES5.
  *
  * Approved by the owner on 2026-11-29 ("собрать их результаты в общий список"): the code of
@@ -39,8 +39,8 @@
   var MAX_SEASONS = 12;
   var MAX_VOICES = 6;
   var CONCURRENCY = 4;              // hidden windows of one plugin open at the same time
-  var QUIET_MS = 1800;
-  var MIN_EMPTY_MS = 12000;         // "nothing found" only after this long without an error text
+  var QUIET_MS = 1100;              // 2.8.0: 1800 -> 1100 (rows of a settled window are read sooner)
+  var MIN_EMPTY_MS = 9000;          // "nothing found" only after this long without an error text
   var FOLDER_FOLLOW_MAX = 2;
   var LAMPAC_GATE_MS = 8000;
 
@@ -826,7 +826,7 @@
       if (now() - win.startedAt >= MIN_EMPTY_MS) finish('пусто');
     }
 
-    timer = setInterval(tick, 400);
+    timer = setInterval(tick, 250);
   }
 
   // Small task pool: tasks can be added while it runs

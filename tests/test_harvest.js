@@ -1,6 +1,6 @@
 // Unit tests for BLUE-BUTTON NEXT 2.7.1 (Node, no browser). Fake Lampa objects reproduce the facts
 // seen live in Lampa Desktop 1.8.0 on 2026-11-29 (see the header of src_harvest_2_7_1.js).
-// usage: node tests/test_harvest_2_7_1.js [bundle.js]
+// usage: node tests/test_harvest.js [bundle.js]
 var path = require('path');
 var fs = require('fs');
 var bundle = path.resolve(process.argv[2] || path.join(__dirname, '..', 'blue_button_next_2_4_0_full_2.js'));
@@ -65,7 +65,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'expected truthy'); }
 
 console.log('BLUE-BUTTON NEXT ' + BB.VERSION + ' — harvest tests');
 
-test('version is 2.7.1', function () { eq(BB.VERSION, '2.7.1'); });
+test('version is 2.8.0', function () { eq(BB.VERSION, '2.8.0'); });
 
 test('plugin list: only real sources, Online Mod once, UAFresh button plugin added', function () {
   var list = H.listVideoPlugins();
@@ -218,7 +218,47 @@ test('task pool never runs more than 4 at once and reports idle once', function 
 
 test('series harvest budget stays under the global hard limit', function () {
   ok(BB.SOURCE_TIMEOUTS.harvestSeries < BB.SEARCH_HARD_LIMIT_MS, 'harvestSeries < hard limit');
-  eq(BB.SOURCE_TIMEOUTS.harvest, 40000);
+  eq(BB.SOURCE_TIMEOUTS.harvest, 35000);
+});
+
+// ---- 2.8.0 ----------------------------------------------------------------------------------
+test('2.8.0: no source mode — an old stored "installed" mode is ignored', function () {
+  Lampa.Storage.set('bb9_source_mode', 'installed');
+  eq(BB.SourceManager.getSourceMode(), 'hybrid');
+  BB.SourceManager.setSourceMode('builtin');
+  eq(BB.SourceManager.getSourceMode(), 'hybrid');
+});
+
+test('2.8.0: built-in sources take part next to installed ones', function () {
+  var list = BB.SourceManager.getEnabledAdapters({ isSerial: false }).map(function (a) { return a.origin || 'builtin'; });
+  ok(list.indexOf('builtin') !== -1, 'built-in sources are in the search');
+});
+
+test('2.8.0: all sources run at once (no queue of 6)', function () {
+  ok(BB.DEFAULTS.maxConcurrency >= 25, 'maxConcurrency ' + BB.DEFAULTS.maxConcurrency);
+  ok(BB.SEARCH_HARD_LIMIT_MS <= 50000, 'hard limit');
+  ok(BB.REVEAL_MIN_ITEMS > 0 && BB.REVEAL_AFTER_MS > 0 && BB.REVEAL_AFTER_MS <= 4000, 'list opens early');
+});
+
+test('2.8.0: Lampa settings — sections, no source mode, no "undefined" in empty fields', function () {
+  var params = [], comps = [];
+  Lampa.SettingsApi = { addComponent: function (c) { comps.push(c); }, addParam: function (p) { params.push(p); } };
+  global.BB8.I18n.setLang && global.BB8.I18n.setLang('ru');
+  BB.UI.registerSettings();
+  eq(comps[0].name, 'BLUE-BUTTON NEXT');
+  var names = params.map(function (p) { return p.param.name || ''; });
+  ok(names.indexOf('bb9_source_mode') === -1, 'no source mode param');
+  ok(names.indexOf('bb9_installed_use_ids') === -1 && names.indexOf('bb9_installed_use_proxy') === -1, 'technical switches hidden');
+  var titles = params.filter(function (p) { return p.param.type === 'title'; }).map(function (p) { return p.field.name; });
+  eq(titles, ['Основное', 'Источники', 'Сеть', 'Личные токены и серверы — по желанию', 'Дополнительно']);
+  params.filter(function (p) { return p.param.type === 'input'; }).forEach(function (p) {
+    ok(p.param.placeholder, 'placeholder for ' + p.param.name);
+  });
+  delete Lampa.SettingsApi;
+});
+
+test('2.8.0: settings window title has no stale version', function () {
+  ok(!/2\.6\.2/.test(BB.I18n.t ? BB.I18n.t('settings_title') : ''), 'no 2.6.2');
 });
 
 console.log(passed + ' passed, ' + failed + ' failed');

@@ -10,6 +10,6 @@ echo "== ES5 checker self-test"
 node tests/test_es5_checker.js
 echo "== bundle == src module (tools/splice_module.js was run)"
 node tests/check_module_in_sync.js
-echo "== harvest unit tests"
-node tests/test_harvest_2_7_1.js
+echo "== unit tests (harvest + 2.8.0)"
+node tests/test_harvest.js
 echo "ALL TESTS PASSED"
