@@ -65,7 +65,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'expected truthy'); }
 
 console.log('BLUE-BUTTON NEXT ' + BB.VERSION + ' — harvest tests');
 
-test('version is 2.8.0', function () { eq(BB.VERSION, '2.8.0'); });
+test('version is 2.8.1', function () { eq(BB.VERSION, '2.8.1'); });
 
 test('plugin list: only real sources, Online Mod once, UAFresh button plugin added', function () {
   var list = H.listVideoPlugins();
@@ -254,6 +254,46 @@ test('2.8.0: Lampa settings — sections, no source mode, no "undefined" in empt
   params.filter(function (p) { return p.param.type === 'input'; }).forEach(function (p) {
     ok(p.param.placeholder, 'placeholder for ' + p.param.name);
   });
+  delete Lampa.SettingsApi;
+});
+
+// ---- 2.8.1 ----------------------------------------------------------------------------------
+function origins() {
+  // one fake installed source next to the built-in ones
+  if (!BB.SourceManager.get('t_inst')) BB.SourceManager.register({ id: 't_inst', name: 'Test plugin', origin: 'installed', enabledByDefault: true, supportsMovies: true, supportsSeries: true, priority: 1, search: function () {} });
+  BB.SourceManager.setEnabled('t_inst', true);
+  var seen = {};
+  BB.SourceManager.getEnabledAdapters({ isSerial: false }).forEach(function (a) { seen[a.origin || 'builtin'] = true; });
+  return seen;
+}
+test('2.8.1: both switches on -> built-in and your plugins search together', function () {
+  Lampa.Storage.set('bb9_use_builtin', true); Lampa.Storage.set('bb9_use_installed', true);
+  var o = origins();
+  ok(o.builtin && o.installed, JSON.stringify(o));
+});
+test('2.8.1: built-in off -> only your plugins', function () {
+  Lampa.Storage.set('bb9_use_builtin', false); Lampa.Storage.set('bb9_use_installed', true);
+  var o = origins();
+  ok(!o.builtin && o.installed, JSON.stringify(o));
+});
+test('2.8.1: your plugins off (stored as the string "false") -> only built-in', function () {
+  Lampa.Storage.set('bb9_use_builtin', true); Lampa.Storage.set('bb9_use_installed', 'false');
+  var o = origins();
+  ok(o.builtin && !o.installed, JSON.stringify(o));
+  ok(!H.isEnabled(), 'harvest of plugins is off too');
+});
+test('2.8.1: both off is not allowed -> both count as on', function () {
+  Lampa.Storage.set('bb9_use_builtin', false); Lampa.Storage.set('bb9_use_installed', false);
+  var o = origins();
+  ok(o.builtin && o.installed, JSON.stringify(o));
+  Lampa.Storage.set('bb9_use_builtin', true); Lampa.Storage.set('bb9_use_installed', true);
+});
+test('2.8.1: the two switches are in Lampa settings', function () {
+  var params = [];
+  Lampa.SettingsApi = { addComponent: function () {}, addParam: function (p) { params.push(p); } };
+  BB.UI.registerSettings();
+  var names = params.map(function (p) { return p.param.name || ''; });
+  ok(names.indexOf('bb9_use_builtin') !== -1 && names.indexOf('bb9_use_installed') !== -1, names.join(','));
   delete Lampa.SettingsApi;
 });
 
