@@ -1,6 +1,6 @@
 /*
  * ============================================================================
- * BLUE-BUTTON NEXT 2.7.1 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
+ * BLUE-BUTTON NEXT 2.8.0 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
  * ============================================================================
  * Strict ES5 single-file bundle (40 modules). The src/ tree is not in this repository:
  * modules are replaced in place with tools/splice_module.js (see CHANGELOG.md).
@@ -29,9 +29,9 @@
   'use strict';
   var BB = root.BB8 = root.BB8 || {};
 
-  BB.VERSION = '2.7.1';
+  BB.VERSION = '2.8.0';
   BB.EDITION = 'FULL';
-  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.6.2';
+  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.8.0';
   // IDs stay unchanged so saved settings, enabled-source maps and tokens survive the upgrade.
   BB.PLUGIN_ID = 'blue_button_next_v2_full';
   BB.COMPONENT_ID = 'blue_button_next_v2_aggregator';
@@ -66,15 +66,15 @@
     z01: 30000,
     wtch: 30000,
     skaz: 30000,
-    arkmv: 15000, // server did not answer within 15 s in the 2026-11-29 probe
+    arkmv: 6000, // 2.8.0: 15 -> 6 s, the server did not answer in the 2026-11-29 and 2026-11-30 probes
     showwwy: 30000,
     lvid: 30000,
     bwa_custom: 30000,
     gpbx: 30000,
     lumavision: 30000,
     uakino_api: 25000,
-    harvest: 40000, // 2.7.0: installed plugins run in hidden windows (all balancers in parallel)
-    harvestSeries: 58000, // 2.7.1: series also open other seasons/voices (stays under SEARCH_HARD_LIMIT_MS)
+    harvest: 35000, // installed plugins run in hidden windows (2.8.0: results are shown while they work)
+    harvestSeries: 45000, // series also open other seasons/voices (stays under SEARCH_HARD_LIMIT_MS)
     onlinemod_rezka: 25000,
     fx_filmix: 20000,
     onlinemod_cdnvideohub: 20000,
@@ -91,7 +91,14 @@
   };
 
   // Hard ceiling for a whole search session; after it every unfinished source is flushed as PARTIAL.
-  BB.SEARCH_HARD_LIMIT_MS = 60000;
+  // 2.8.0: 60 -> 50 s; the list is shown as soon as the first variants arrive, so the user does
+  // not wait for this limit any more — it only stops sources that never answer.
+  BB.SEARCH_HARD_LIMIT_MS = 50000;
+
+  // 2.8.0: the list opens by itself when this many variants are found, or when the first variant
+  // has been on hand for REVEAL_AFTER_MS; everything found later is added to the open list.
+  BB.REVEAL_MIN_ITEMS = 12;
+  BB.REVEAL_AFTER_MS = 2500;
 
   // Lampac protocol limits (per balancer)
   BB.LAMPAC_LIMITS = {
@@ -121,7 +128,9 @@
     sourceMode: 'hybrid', // 'installed' | 'builtin' | 'hybrid' (all available)
     proxyMode: 'off',
     timeoutMs: 20000,
-    maxConcurrency: 6,
+    // 2.8.0: 6 -> 32. Sources are different servers; with 6 at a time the rest waited in a queue
+    // behind the slow ones (installed plugins need 5–15 s), measured live on 2026-11-30.
+    maxConcurrency: 32,
     cacheTtlMs: 20 * 60 * 1000,
     // Cache is opt-in: the blue button must always start a real search (ТЗ п.2).
     cacheEnabled: false,
@@ -987,7 +996,7 @@
       launching: 'Запуск',
       play_error: 'Ошибка воспроизведения',
       cache_cleared: 'Кэш поиска очищен',
-      settings_title: 'Настройки BLUE-BUTTON NEXT 2.6.2',
+      settings_title: 'Настройки BLUE-BUTTON',
       sec_lang: 'Язык интерфейса',
       sec_network: 'Сеть и прокси',
       sec_info: 'Информация',
@@ -1023,7 +1032,7 @@
       info_version: 'Версия',
       info_adapters: 'Активные адаптеры',
       info_status: 'Статус сети',
-      info_about: 'Разработка: ANDRPROD • BLUE-BUTTON NEXT 2.6.2 — гибридный агрегатор онлайн-источников для Lampa.',
+      info_about: 'Разработка: ANDRPROD • BLUE-BUTTON NEXT — агрегатор онлайн-источников для Lampa.',
       plugins_title: 'Управление источниками и плагинами',
       plugins_empty: 'Сторонние плагины через API Lampa не обнаружены.',
       btn_check: 'Проверить',
@@ -1112,7 +1121,7 @@
       launching: 'Запуск',
       play_error: 'Помилка відтворення',
       cache_cleared: 'Кеш пошуку очищено',
-      settings_title: 'Налаштування BLUE-BUTTON NEXT 2.6.2',
+      settings_title: 'Налаштування BLUE-BUTTON',
       sec_lang: 'Мова інтерфейсу',
       sec_network: 'Мережа та проксі',
       sec_info: 'Інформація',
@@ -1148,7 +1157,7 @@
       info_version: 'Версія',
       info_adapters: 'Активні адаптери',
       info_status: 'Статус мережі',
-      info_about: 'Розробка: ANDRPROD • BLUE-BUTTON NEXT 2.6.2 — гібридний агрегатор онлайн-джерел для Lampa.',
+      info_about: 'Розробка: ANDRPROD • BLUE-BUTTON NEXT — агрегатор онлайн-джерел для Lampa.',
       plugins_title: 'Керування джерелами та плагінами',
       plugins_empty: 'Сторонні плагіни через API Lampa не виявлено.',
       btn_check: 'Перевірити',
@@ -3391,23 +3400,11 @@
   var adapters = {};
   var order = [];
 
-  function getSourceMode() {
-    // 2.6.2: one-time switch to "all sources together" — installed plugins AND built-in sources
-    if (BB.Storage.get('source_mode_migrated_262', '') !== 'done') {
-      BB.Storage.set('source_mode_migrated_262', 'done');
-      BB.Storage.set('source_mode', 'hybrid');
-    }
-    var m = BB.Storage.get('source_mode', BB.DEFAULTS.sourceMode || 'hybrid');
-    if (m === 'installed' || m === 'builtin' || m === 'hybrid') return m;
-    return 'hybrid';
-  }
-
-  function setSourceMode(mode) {
-    var valid = (mode === 'installed' || mode === 'builtin' || mode === 'hybrid') ? mode : 'hybrid';
-    BB.Storage.set('source_mode_migrated_262', 'done'); // an explicit user choice is never overwritten
-    BB.Storage.set('source_mode', valid);
-    return valid;
-  }
+  // 2.8.0: the source mode choice is gone (owner: "убери гибридный режим, непонятно, что он
+  // делает"). Every enabled source always searches: built-in, installed plugins and manual ones.
+  // A single source is switched off in "Источники"; a stored old 'bb9_source_mode' is ignored.
+  function getSourceMode() { return 'hybrid'; }
+  function setSourceMode() { return 'hybrid'; }
 
   function register(adapter) {
     if (!adapter || !adapter.id) return false;
@@ -4044,6 +4041,10 @@
 
       // Prioritize 4K-capable sources first in queue while still running all enabled sources
       enabled.sort(function (a, b) {
+        // 2.8.0: installed plugins (hidden windows, the slowest) start first
+        var ah = /^harv_/.test(String(a.id)) ? 1 : 0;
+        var bh = /^harv_/.test(String(b.id)) ? 1 : 0;
+        if (bh !== ah) return bh - ah;
         var a4k = (BB.FOUR_K_CAPABLE && BB.FOUR_K_CAPABLE[a.id]) ? 1 : 0;
         var b4k = (BB.FOUR_K_CAPABLE && BB.FOUR_K_CAPABLE[b.id]) ? 1 : 0;
         if (b4k !== a4k) return b4k - a4k;
@@ -4092,7 +4093,8 @@
         return;
       }
 
-      var maxConc = Math.max(1, Number(opts.maxConcurrency || BB.Storage.get('max_concurrency', BB.DEFAULTS.maxConcurrency)) || 6);
+      // 2.8.0: an old stored 'max_concurrency' (6) must not slow the search down again
+      var maxConc = Math.max(BB.DEFAULTS.maxConcurrency, Number(opts.maxConcurrency || BB.Storage.get('max_concurrency', 0)) || 0);
       var globalTimeoutMs = Math.max(2000, Number(opts.timeoutMs || BB.Storage.get('timeout_ms', BB.DEFAULTS.timeoutMs)) || 11000);
       var queueIdx = 0;
       var active = 0;
@@ -4171,7 +4173,8 @@
           cardsFound: snap ? snap.cardsFound : 0,
           streamsFound: norm.length,
           latencyMs: latency,
-          error: err ? (err.message || String(err)) : null,
+          // 2.8.0: servers put the account e-mail into errors ("Ваш ID: name@mail ...") -> masked
+          error: err ? String(err.message || err).replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, '***@***') : null,
           trace: snap
         };
 
@@ -4262,7 +4265,8 @@
             partialSeen[pk] = true;
             partialItems.push(it);
           }
-          if (!query.isSerial && /^harv_/.test(String(adapter.id)) && !cancelToken.cancelled) {
+          // 2.8.0: every source (not only installed plugins) shows what it has already found
+          if (!query.isSerial && !cancelToken.cancelled) {
             liveByAdapter[adapter.id] = BB.ResultNormalizer.normalizeBatch(partialItems, adapter, query);
             var liveNow = recompute();
             bus.emit('source:partial', { adapterId: adapter.id, items: liveNow });
@@ -8072,7 +8076,7 @@
 
 // ==================== MODULE: src/discovery/plugin_harvest.js ====================
 /*
- * BLUE-BUTTON NEXT 2.7.1 — Harvest results of installed online plugins into the common list
+ * BLUE-BUTTON NEXT 2.8.0 — Harvest results of installed online plugins into the common list
  * Strict ES5.
  *
  * Approved by the owner on 2026-11-29 ("собрать их результаты в общий список"): the code of
@@ -8111,8 +8115,8 @@
   var MAX_SEASONS = 12;
   var MAX_VOICES = 6;
   var CONCURRENCY = 4;              // hidden windows of one plugin open at the same time
-  var QUIET_MS = 1800;
-  var MIN_EMPTY_MS = 12000;         // "nothing found" only after this long without an error text
+  var QUIET_MS = 1100;              // 2.8.0: 1800 -> 1100 (rows of a settled window are read sooner)
+  var MIN_EMPTY_MS = 9000;          // "nothing found" only after this long without an error text
   var FOLDER_FOLLOW_MAX = 2;
   var LAMPAC_GATE_MS = 8000;
 
@@ -8898,7 +8902,7 @@
       if (now() - win.startedAt >= MIN_EMPTY_MS) finish('пусто');
     }
 
-    timer = setInterval(tick, 400);
+    timer = setInterval(tick, 250);
   }
 
   // Small task pool: tasks can be added while it runs
@@ -10606,125 +10610,141 @@
 
   function injectStyles() {
     if (typeof document === 'undefined') return;
-    var legacyIds = ['bb5-css', 'bb5-classic-css', 'bb5-cinema-css', 'bb8-styles', 'bb81-styles', 'bb811-tile-styles', 'bb9-minimal-styles', 'bb9-splash-styles'];
+    var legacyIds = ['bb5-css', 'bb5-classic-css', 'bb5-cinema-css', 'bb8-styles', 'bb81-styles', 'bb811-tile-styles', 'bb9-minimal-styles', 'bb9-splash-styles', 'bb20-cinema-css'];
     for (var i = 0; i < legacyIds.length; i++) {
       var oldEl = document.getElementById(legacyIds[i]);
       if (oldEl && oldEl.parentNode) oldEl.parentNode.removeChild(oldEl);
     }
-    if (document.getElementById('bb20-cinema-css')) return;
+    if (document.getElementById('bb28-css')) return;
 
+    // 2.8.0 design: one calm dark surface, compact rows instead of big identical poster cards,
+    // poster + live search status in the header, filter chips, clear focus for the TV remote.
     var css = [
-      '.bb5-shell{position:relative;min-height:100vh;overflow:hidden;background:#070c17;color:#f3f5f9}',
-      '.bb5-backdrop{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;background:#070c17}',
-      '.bb5-backdrop__img{position:absolute;inset:-4%;width:108%;height:108%;object-fit:cover;filter:blur(16px) brightness(.34) saturate(1.15);transform:translateZ(0);opacity:0;transition:opacity .35s ease}',
+      '.bb5-shell{position:relative;min-height:100vh;overflow:hidden;background:#0a0d14;color:#eef1f6}',
+      '.bb5-backdrop{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;background:#0a0d14}',
+      '.bb5-backdrop__img{position:absolute;inset:-4%;width:108%;height:108%;object-fit:cover;filter:blur(28px) brightness(.32) saturate(1.2);opacity:0;transition:opacity .4s ease}',
       '.bb5-backdrop__img--ready{opacity:1}',
-      '.bb5-backdrop__vignette{position:absolute;inset:0;background:radial-gradient(circle at 50% 25%,rgba(15,23,42,.38) 0%,rgba(7,12,23,.88) 78%,#070c17 100%)}',
+      '.bb5-backdrop__vignette{position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,13,20,.35) 0%,rgba(10,13,20,.86) 42%,#0a0d14 100%)}',
 
-      // State 1: Centered cinema search overlay
-      '.bb5-loader{position:relative;z-index:2;min-height:84vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:2em;opacity:1;transition:opacity .24s ease}',
+      // loader (only until the first variants arrive)
+      '.bb5-loader{position:relative;z-index:2;min-height:80vh;display:flex;align-items:center;justify-content:center;padding:2em;transition:opacity .2s ease}',
       '.bb5-loader--fade{opacity:0;pointer-events:none}',
-      '.bb5-loader__logo{height:3.1em;width:auto;max-width:74vw;display:block;object-fit:contain;filter:drop-shadow(0 0 12px rgba(56,189,248,.82)) drop-shadow(0 0 24px rgba(37,99,235,.48));animation:bb5Pulse 2.2s ease-in-out infinite}',
-      '.bb5-loader__sub{margin-top:.55em;font-size:.82em;font-weight:800;letter-spacing:.18em;color:#93c5fd;text-transform:uppercase}',
-      '.bb5-loader__movie{margin-top:1.1em;font-size:1.65em;font-weight:700;color:#fff;max-width:34em;line-height:1.2}',
-      '.bb5-loader__track{position:relative;width:19em;max-width:78vw;height:.32em;border-radius:1em;background:rgba(255,255,255,.14);overflow:hidden;margin:1.25em auto .9em}',
-      '.bb5-loader__bar{position:absolute;top:0;left:0;height:100%;width:38%;border-radius:1em;background:linear-gradient(90deg,#2563eb,#60a5fa,#38bdf8);animation:bb5Slide 1.2s ease-in-out infinite}',
-      '.bb5-loader__stat{font-size:.92em;color:#cbd5e1;opacity:.88}',
-      '.bb5-loader__stat b{color:#60a5fa;font-weight:800}',
-      '.bb5-loader__list{margin-top:1.2em;display:flex;flex-wrap:wrap;justify-content:center;gap:.4em;max-width:52em}',
-      '.bb5-loader__src{padding:.22em .6em;border-radius:.45em;background:rgba(15,23,42,.7);border:1px solid rgba(255,255,255,.1);font-size:.78em;color:#cbd5e1;white-space:nowrap}',
-      '.bb5-loader__src--ok{border-color:rgba(16,185,129,.6);color:#a7f3d0}',
-      '.bb5-loader__src--run{border-color:rgba(96,165,250,.7);color:#bfdbfe}',
-      '.bb5-loader__src--err{opacity:.55}',
-      '.bb5-loader__src--part{border-color:rgba(245,158,11,.7);color:#fde68a}',
-      '.bb5-loader__actions{margin-top:1.1em;display:flex;gap:.6em;justify-content:center}',
-      '.bb5-note{margin:.2em 0 .7em;padding:.55em .9em;border-radius:.6em;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.35);color:#fde68a;font-size:.84em}',
+      '.bb5-loader__box{width:34em;max-width:90vw;text-align:center}',
+      '.bb5-loader__logo{height:2.2em;width:auto;max-width:60vw;object-fit:contain;filter:drop-shadow(0 0 10px rgba(59,130,246,.6));animation:bb5Pulse 2.2s ease-in-out infinite}',
+      '.bb5-loader__sub{margin-top:.5em;font-size:.72em;font-weight:800;letter-spacing:.22em;color:#7aa7ff;text-transform:uppercase}',
+      '.bb5-loader__movie{margin-top:.9em;font-size:1.7em;font-weight:800;color:#fff;line-height:1.2}',
+      '.bb5-loader__track{position:relative;height:.36em;border-radius:1em;background:rgba(255,255,255,.1);overflow:hidden;margin:1.3em 0 .8em}',
+      '.bb5-loader__bar{position:absolute;top:0;left:0;height:100%;width:4%;border-radius:1em;background:linear-gradient(90deg,#3b82f6,#60a5fa);transition:width .35s ease}',
+      '.bb5-loader__shine{position:absolute;top:0;height:100%;width:30%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.35),transparent);animation:bb5Slide 1.3s ease-in-out infinite}',
+      '.bb5-loader__stat{font-size:.95em;color:#c7cfdc}',
+      '.bb5-loader__stat b{color:#fff;font-weight:800}',
+      '.bb5-loader__list{margin-top:1.1em;display:flex;flex-wrap:wrap;justify-content:center;gap:.35em}',
+      '.bb5-loader__src{padding:.2em .6em;border-radius:2em;background:rgba(255,255,255,.06);font-size:.74em;color:#9aa6b8;white-space:nowrap}',
+      '.bb5-loader__src--ok{background:rgba(34,197,94,.16);color:#bbf7d0}',
+      '.bb5-loader__src--run{background:rgba(59,130,246,.18);color:#bfdbfe}',
+      '.bb5-loader__src--err{opacity:.45}',
+      '.bb5-loader__src--part{background:rgba(245,158,11,.16);color:#fde68a}',
+      '.bb5-loader__actions{margin-top:1.2em;display:flex;gap:.6em;justify-content:center}',
 
-      // State 2: Classic bb5 results UI
-      '.bb5-page{position:relative;z-index:2;padding:1.4em 2em 3.2em;color:#f3f5f9;animation:bb5Fade .24s ease}',
-      '.bb5-head{display:flex;align-items:flex-end;justify-content:space-between;flex-wrap:wrap;gap:1em;padding-bottom:.9em;border-bottom:1px solid rgba(255,255,255,.1)}',
-      '.bb5-head-brand{display:flex;align-items:center;gap:.7em;margin-bottom:.3em}',
-      '.bb5-andrprod-logo{height:1.35em;width:auto;display:block;object-fit:contain;filter:drop-shadow(0 0 8px rgba(56,189,248,.78)) drop-shadow(0 0 14px rgba(37,99,235,.42))}',
-      '.bb5-brand-sub{font-size:.78em;font-weight:800;letter-spacing:.08em;color:#93c5fd;text-transform:uppercase;opacity:.92}',
-      '.bb5-title{font-size:2em;font-weight:700;line-height:1.15;letter-spacing:-.01em}',
-      '.bb5-meta{margin-top:.32em;opacity:.76;font-size:.92em}',
-      '.bb5-status{margin:.85em 0 .6em;padding:.65em 1.05em;border-radius:.75em;background:rgba(15,23,42,.62);border:1px solid rgba(255,255,255,.11);font-size:.9em;display:flex;flex-wrap:wrap;gap:1.1em;align-items:center}',
-      '.bb5-stat-pill{display:inline-flex;align-items:center;gap:.35em;font-weight:600}',
-      '.bb5-stat-pill b{color:#60a5fa;font-weight:800}',
-      '.bb5-bar{display:flex;flex-wrap:wrap;gap:.55em;margin:.7em 0 1em;align-items:center}',
-      '.bb5-btn{padding:.52em 1.05em;border-radius:2em;background:rgba(255,255,255,.11);color:#f3f5f9;font-weight:600;font-size:.9em;cursor:pointer;white-space:nowrap;transition:transform .15s ease,background .15s ease}',
-      '.bb5-btn--primary{background:#2563eb;color:#fff}',
-      '.bb5-btn--active{background:rgba(255,255,255,.92);color:#0b1020}',
-      '.bb5-btn.focus,.bb5-btn:hover{background:#fff;color:#0b1020;transform:scale(1.03);box-shadow:0 0 0 .18em rgba(96,165,250,.85)}',
-      '.bb5-btn--primary.focus,.bb5-btn--primary:hover{background:#3b82f6;color:#fff;transform:scale(1.03);box-shadow:0 0 0 .18em rgba(96,165,250,.9)}',
+      // page + header
+      '.bb5-page{position:relative;z-index:2;padding:1.5em 2.4em 3em;animation:bb5Fade .25s ease}',
+      '.bb5-hero{display:flex;align-items:flex-end;gap:1.4em;margin-bottom:1.1em}',
+      '.bb5-hero__poster{flex:0 0 6.2em;width:6.2em;height:9.3em;border-radius:.7em;overflow:hidden;background:rgba(255,255,255,.06);box-shadow:0 .8em 2em rgba(0,0,0,.55)}',
+      '.bb5-hero__poster img{width:100%;height:100%;object-fit:cover;display:block}',
+      '.bb5-hero__info{min-width:0;flex:1 1 auto}',
+      '.bb5-hero__brand{font-size:.7em;font-weight:800;letter-spacing:.2em;color:#7aa7ff;text-transform:uppercase}',
+      '.bb5-hero__brand span{opacity:.55;margin-left:.4em}',
+      '.bb5-hero__title{margin-top:.2em;font-size:2.1em;font-weight:800;line-height:1.1;color:#fff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.bb5-hero__meta{margin-top:.45em;display:flex;flex-wrap:wrap;gap:.45em;font-size:.86em}',
+      '.bb5-hero__meta span{padding:.15em .6em;border-radius:.4em;background:rgba(255,255,255,.08);color:#c7cfdc}',
+      '.bb5-status{margin-top:.75em;font-size:.88em;color:#aeb8c8;display:flex;align-items:center;gap:.55em;flex-wrap:wrap}',
+      '.bb5-status b{color:#fff;font-weight:800}',
+      '.bb5-status__dot{width:.55em;height:.55em;border-radius:50%;background:#22c55e;flex:0 0 auto}',
+      '.bb5-status__dot--run{background:#60a5fa;animation:bb5Blink 1s ease-in-out infinite}',
+      '.bb5-status__track{flex:0 0 10em;height:.25em;border-radius:1em;background:rgba(255,255,255,.1);overflow:hidden}',
+      '.bb5-status__bar{height:100%;border-radius:1em;background:#3b82f6;transition:width .35s ease}',
+      '.bb5-notes:empty{display:none}',
+      '.bb5-note{margin:0 0 .7em;padding:.5em .85em;border-radius:.6em;background:rgba(245,158,11,.1);color:#fcd9a0;font-size:.8em}',
 
-      // Collapsible horizontal sources drawer
-      '.bb5-src-drawer{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:.55em;padding:.25em .2em .75em;margin:-.25em 0 .85em;scroll-behavior:smooth;-webkit-overflow-scrolling:touch;scrollbar-width:thin;scrollbar-color:rgba(96,165,250,.35) transparent;animation:bb5Fade .18s ease}',
-      '.bb5-src-drawer::-webkit-scrollbar{height:4px}',
-      '.bb5-src-drawer::-webkit-scrollbar-thumb{background:rgba(96,165,250,.38);border-radius:2em}',
-      '.bb5-src-tile{flex:0 0 auto;display:inline-flex;align-items:center;gap:.55em;padding:.46em .85em;border-radius:.65em;background:rgba(15,23,42,.72);border:1px solid rgba(255,255,255,.14);color:#f3f5f9;font-size:.86em;font-weight:600;cursor:pointer;white-space:nowrap;transition:transform .15s ease,background .15s ease}',
-      '.bb5-src-tile--active{background:#2563eb;border-color:rgba(147,197,253,.75);color:#fff}',
-      '.bb5-src-tile.focus,.bb5-src-tile:hover{background:#fff;color:#0b1020;transform:scale(1.03);box-shadow:0 0 0 .16em rgba(96,165,250,.88)}',
-      '.bb5-src-dot{width:.58em;height:.58em;border-radius:50%;flex:0 0 auto}',
-      '.bb5-src-cnt{padding:.1em .45em;border-radius:.45em;background:rgba(0,0,0,.35);font-size:.86em;font-weight:800}',
-      '.bb5-src-tile.focus .bb5-src-cnt,.bb5-src-tile:hover .bb5-src-cnt{background:rgba(11,16,32,.14);color:#0b1020}',
-      '.bb5-src-st{font-size:.76em;opacity:.75}',
+      // toolbar chips
+      '.bb5-bar{display:flex;flex-wrap:wrap;gap:.5em;margin:0 0 1em;align-items:center}',
+      '.bb5-chip,.bb5-btn{display:inline-flex;align-items:center;gap:.45em;padding:.5em 1em;border-radius:2em;background:rgba(255,255,255,.08);color:#e6eaf1;font-weight:600;font-size:.9em;cursor:pointer;white-space:nowrap;transition:transform .12s ease,background .12s ease}',
+      '.bb5-chip svg{width:1.05em;height:1.05em;flex:0 0 auto}',
+      '.bb5-chip__k{opacity:.65;font-weight:600}',
+      '.bb5-chip__v{font-weight:800}',
+      '.bb5-chip--on{background:rgba(59,130,246,.22);color:#dbe7ff}',
+      '.bb5-chip--accent,.bb5-btn--primary{background:#2563eb;color:#fff}',
+      '.bb5-btn--active{background:rgba(255,255,255,.9);color:#0b1020}',
+      '.bb5-chip.focus,.bb5-chip:hover,.bb5-btn.focus,.bb5-btn:hover{background:#fff;color:#0b1020;transform:scale(1.04)}',
+      '.bb5-chip.focus .bb5-chip__k,.bb5-chip:hover .bb5-chip__k{opacity:.7}',
+      '.bb5-crumb{padding:.5em .95em;border-radius:2em;background:rgba(59,130,246,.14);color:#bcd3ff;font-size:.86em;font-weight:700;white-space:nowrap}',
 
-      // Classic 4-column poster cards
-      '.bb5-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1.15em;margin-top:.4em}',
-      '@media(max-width:1280px){.bb5-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}',
-      '@media(max-width:860px){.bb5-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}',
-      '@media(max-width:540px){.bb5-grid{grid-template-columns:1fr}}',
-      '.bb5-card{border-radius:.9em;overflow:hidden;background:rgba(15,23,42,.72);border:1px solid rgba(255,255,255,.12);cursor:pointer;transition:transform .16s ease,border-color .16s ease}',
-      '.bb5-card.focus,.bb5-card:hover{transform:scale(1.028);border-color:#fff;box-shadow:0 12px 28px rgba(0,0,0,.55),0 0 0 .18em rgba(96,165,250,.9);background:rgba(30,41,59,.88)}',
-      '.bb5-card__poster{position:relative;width:100%;padding-top:56.25%;background:linear-gradient(135deg,#18233a 0%,#0f172a 100%);overflow:hidden}',
-      '.bb5-card__img{position:absolute;top:0;left:0;width:100%;height:100%;object-fit:cover;opacity:.88}',
-      '.bb5-card__shade{position:absolute;inset:0;background:linear-gradient(180deg,rgba(8,12,22,.12) 0%,rgba(8,12,22,.72) 100%)}',
-      '.bb5-card__play{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:3.2em;height:3.2em;border-radius:50%;background:rgba(15,23,42,.72);border:2px solid rgba(255,255,255,.88);color:#fff;display:flex;align-items:center;justify-content:center;transition:transform .16s ease,background .16s ease}',
-      '.bb5-card__play svg{width:1.4em;height:1.4em;margin-left:.15em}',
-      '.bb5-card.focus .bb5-card__play,.bb5-card:hover .bb5-card__play{background:#2563eb;border-color:#fff;transform:translate(-50%,-50%) scale(1.1)}',
-      '.bb5-card__epnum{position:absolute;top:.55em;left:.65em;padding:.18em .55em;border-radius:.4em;background:rgba(0,0,0,.74);font-size:.82em;font-weight:800;color:#fff}',
-      '.bb5-card__qbadge{position:absolute;top:.55em;right:.65em;padding:.2em .55em;border-radius:.4em;background:rgba(16,185,129,.92);color:#042f2e;font-size:.8em;font-weight:800}',
-      '.bb5-card__qbadge--4k{background:rgba(37,99,235,.95);color:#fff}',
-      '.bb5-card__qbadge--hd{background:rgba(14,165,233,.92);color:#082f49}',
-      '.bb5-card__qbadge--sd{background:rgba(245,158,11,.92);color:#451a03}',
-      '.bb5-card__srcbadge{position:absolute;bottom:.55em;right:.65em;padding:.2em .6em;border-radius:.4em;background:rgba(15,23,42,.85);border:1px solid rgba(255,255,255,.18);font-size:.76em;font-weight:600;color:#e2e8f0}',
-      '.bb5-card__body{padding:.78em .9em .88em}',
-      '.bb5-card__title{font-size:1.02em;font-weight:700;line-height:1.28;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '.bb5-card__sub{margin-top:.32em;font-size:.84em;opacity:.82;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '.bb5-card__src{margin-top:.24em;font-size:.78em;opacity:.68;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      // list of variants
+      '.bb5-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.45em .6em}',
+      '@media(max-width:1100px){.bb5-grid{grid-template-columns:1fr}}',
+      '.bb5-grid>.bb5-sec,.bb5-grid>.bb5-tiles,.bb5-grid>.bb5-empty{grid-column:1/-1}',
+      '.bb5-sec{display:flex;align-items:center;gap:.6em;margin:.9em 0 .25em;font-size:.82em;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#8d9ab0}',
+      '.bb5-sec:first-child{margin-top:0}',
+      '.bb5-sec b{padding:.05em .5em;border-radius:1em;background:rgba(255,255,255,.08);color:#c7cfdc}',
+      '.bb5-row{display:flex;align-items:center;gap:.9em;padding:.6em .9em;border-radius:.8em;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.05);cursor:pointer;transition:transform .12s ease,background .12s ease}',
+      '.bb5-row.focus,.bb5-row:hover{background:#fff;color:#0b1020;border-color:#fff;transform:scale(1.01);box-shadow:0 .6em 1.6em rgba(0,0,0,.45)}',
+      '.bb5-q{flex:0 0 3.6em;text-align:center;padding:.38em 0;border-radius:.5em;font-size:.82em;font-weight:900;letter-spacing:.02em;background:rgba(148,163,184,.2);color:#e2e8f0}',
+      '.bb5-q--4k{background:linear-gradient(135deg,#7c3aed,#2563eb);color:#fff}',
+      '.bb5-q--2k{background:#4f46e5;color:#fff}',
+      '.bb5-q--fhd{background:#2563eb;color:#fff}',
+      '.bb5-q--hd{background:#0e7490;color:#fff}',
+      '.bb5-q--sd{background:#a16207;color:#fff}',
+      '.bb5-row__body{min-width:0;flex:1 1 auto}',
+      '.bb5-row__title{font-size:1.02em;font-weight:700;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+      '.bb5-row__sub{margin-top:.2em;font-size:.8em;opacity:.68;display:flex;align-items:center;gap:.4em;white-space:nowrap;overflow:hidden}',
+      '.bb5-dot{width:.5em;height:.5em;border-radius:50%;flex:0 0 auto}',
+      '.bb5-row__tags{display:flex;gap:.35em;flex:0 0 auto}',
+      '.bb5-tag{padding:.18em .5em;border-radius:.35em;background:rgba(255,255,255,.08);font-size:.72em;font-weight:800;opacity:.85}',
+      '.bb5-row.focus .bb5-tag,.bb5-row:hover .bb5-tag{background:rgba(11,16,32,.08)}',
+      '.bb5-row__go{flex:0 0 auto;width:2.1em;height:2.1em;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.06);opacity:.55}',
+      '.bb5-row__go svg{width:.95em;height:.95em}',
+      '.bb5-row.focus .bb5-row__go,.bb5-row:hover .bb5-row__go{background:#2563eb;color:#fff;opacity:1}',
+      '.bb5-ico{flex:0 0 2.4em;width:2.4em;height:2.4em;border-radius:.6em;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.07)}',
+      '.bb5-ico svg{width:1.2em;height:1.2em}',
+      '.bb5-ep{flex:0 0 3.6em;text-align:center;font-size:.9em;font-weight:900;opacity:.9}',
 
-      // Premium Settings Modal cards
-      '.bb5-set-wrap{padding:10px;display:flex;flex-direction:column;gap:12px}',
-      '.bb5-set-card{padding:14px 16px;border-radius:12px;background:linear-gradient(145deg,rgba(24,33,56,.88),rgba(11,17,32,.95));border:1px solid rgba(96,165,250,.22)}',
-      '.bb5-set-head{font-size:1.02em;font-weight:800;color:#93c5fd;margin-bottom:8px;letter-spacing:.03em}',
-      '.bb5-set-row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.07);font-size:.9em}',
+      // season tiles
+      '.bb5-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5em,1fr));gap:.6em}',
+      '.bb5-tile{padding:.9em 1em;border-radius:.8em;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);cursor:pointer;transition:transform .12s ease,background .12s ease}',
+      '.bb5-tile.focus,.bb5-tile:hover{background:#fff;color:#0b1020;transform:scale(1.04)}',
+      '.bb5-tile__t{font-size:1.05em;font-weight:800}',
+      '.bb5-tile__s{margin-top:.25em;font-size:.8em;opacity:.65}',
+      '.bb5-empty{padding:1.6em;border-radius:.8em;background:rgba(255,255,255,.04);text-align:center;color:#aeb8c8}',
+
+      // modals (settings, sources, plugins)
+      '.bb5-set-wrap{padding:.4em;display:flex;flex-direction:column;gap:.8em}',
+      '.bb5-set-card{padding:1em 1.1em;border-radius:.9em;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.07)}',
+      '.bb5-set-head{font-size:.8em;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#7aa7ff;margin-bottom:.7em}',
+      '.bb5-set-row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5em;padding:.45em 0;border-bottom:1px solid rgba(255,255,255,.06);font-size:.9em}',
       '.bb5-set-row:last-child{border-bottom:none}',
-      '.bb5-set-val{color:#e2e8f0;font-weight:600}',
-      '.bb5-var-row{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:.9em 1.15em;border-radius:.75em;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.09);cursor:pointer}',
-      '.bb5-var-row.focus,.bb5-var-row:hover{background:#fff;color:#0b1020;transform:scale(1.012);box-shadow:0 0 0 .18em rgba(96,165,250,.92)}',
+      '.bb5-set-val{color:#fff;font-weight:700}',
+      '.bb5-set-note{margin-top:.5em;font-size:.8em;opacity:.65;line-height:1.4}',
+      '.bb5-var-row{display:flex;align-items:center;justify-content:space-between;gap:1em;padding:.75em 1em;border-radius:.75em;background:rgba(255,255,255,.05);cursor:pointer}',
+      '.bb5-var-row.focus,.bb5-var-row:hover{background:#fff;color:#0b1020}',
       '.bb5-var-row__main{min-width:0;flex:1 1 auto}',
       '.bb5-var-row__top{font-size:1em;font-weight:700;display:flex;flex-wrap:wrap;gap:.5em;align-items:center}',
-      '.bb5-var-row__sub{margin-top:.25em;font-size:.84em;opacity:.76}',
-      '.bb5-folder{display:flex;flex-direction:column;justify-content:space-between;min-height:8.4em;padding:1.05em 1.15em;border-radius:.9em;background:rgba(15,23,42,.76);border:1px solid rgba(255,255,255,.13);cursor:pointer;transition:transform .16s ease,border-color .16s ease,background .16s ease}',
-      '.bb5-folder.focus,.bb5-folder:hover{transform:scale(1.028);border-color:#fff;box-shadow:0 12px 28px rgba(0,0,0,.55),0 0 0 .18em rgba(96,165,250,.9);background:rgba(30,41,59,.9)}',
-      '.bb5-folder__top{display:flex;align-items:center;justify-content:space-between;gap:.6em}',
-      '.bb5-folder__icon{width:2.1em;height:2.1em;border-radius:.55em;display:flex;align-items:center;justify-content:center;background:rgba(37,99,235,.22);border:1px solid rgba(96,165,250,.35);flex:0 0 auto}',
-      '.bb5-folder__icon svg{width:1.25em;height:1.25em}',
-      '.bb5-folder__title{margin-top:.72em;font-size:1.08em;font-weight:700;line-height:1.2;color:#f8fafc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
-      '.bb5-folder__meta{margin-top:.35em;font-size:.84em;color:#93c5fd;font-weight:600}',
-      '.bb5-crumb{padding:.44em .9em;border-radius:2em;background:rgba(37,99,235,.22);border:1px solid rgba(96,165,250,.38);color:#bfdbfe;font-size:.86em;font-weight:700;white-space:nowrap}',
-      '.bb5-var-list{grid-column:1/-1;display:flex;flex-direction:column;gap:.65em}',
-      '.bb5-empty{padding:1.4em;border-radius:.8em;background:rgba(15,23,42,.72);border:1px solid rgba(255,255,255,.1);opacity:.9}',
+      '.bb5-var-row__sub{margin-top:.2em;font-size:.8em;opacity:.7}',
+      '.bb5-var-list{display:flex;flex-direction:column;gap:.45em}',
+      '.bb5-src-dot{width:.55em;height:.55em;border-radius:50%;flex:0 0 auto;display:inline-block}',
+      '.bb5-src-cnt{padding:.1em .45em;border-radius:.45em;background:rgba(0,0,0,.3);font-size:.86em;font-weight:800}',
 
-      '.button--bb3{background:rgba(37,99,235,.32)!important;border:1px solid rgba(59,130,246,.65)!important}',
-      '.button--bb3.focus,.button--bb3:hover{background:#2563eb!important;color:#fff!important;box-shadow:0 0 0 .16em rgba(96,165,250,.85)!important}',
+      // the button on the film card
+      '.button--bb3{background:rgba(37,99,235,.3)!important}',
+      '.button--bb3.focus,.button--bb3:hover{background:#2563eb!important;color:#fff!important}',
 
-      '@keyframes bb5Fade{from{opacity:0}to{opacity:1}}',
-      '@keyframes bb5Slide{0%{left:-38%}100%{left:100%}}',
-      '@keyframes bb5Pulse{0%,100%{opacity:.92;transform:scale(1)}50%{opacity:1;transform:scale(1.03)}}'
+      '@keyframes bb5Fade{from{opacity:0;transform:translateY(.3em)}to{opacity:1;transform:none}}',
+      '@keyframes bb5Slide{0%{left:-30%}100%{left:100%}}',
+      '@keyframes bb5Pulse{0%,100%{opacity:.9}50%{opacity:1}}',
+      '@keyframes bb5Blink{0%,100%{opacity:1}50%{opacity:.35}}'
     ];
+
     var st = document.createElement('style');
-    st.id = 'bb20-cinema-css';
+    st.id = 'bb28-css';
     st.textContent = css.join('\n');
     document.head.appendChild(st);
   }
@@ -10801,6 +10821,11 @@
     var loaderFocusDone = false;
     var activeSessionId = '';
     var destroyed = false;
+    // 2.8.0: automatic reveal + live list
+    var revealTimer = null;
+    var lastRenderedCount = 0;   // variants in the list as it is drawn now
+    var searchStartedAt = 0;
+    var searchFinishedAt = 0;
 
     function initBackdrop() {
       backdropEl.empty();
@@ -10929,66 +10954,81 @@
       return 'bb5-loader__src bb5-loader__src--err';
     }
 
+    // Counts of the current search: sources taking part, finished, with results
+    function searchProgress() {
+      var statuses = session ? session.getStatuses() : {};
+      var total = 0, done = 0, withItems = 0;
+      for (var k in statuses) {
+        if (!Object.prototype.hasOwnProperty.call(statuses, k)) continue;
+        var st = statuses[k];
+        if (!st || st.state === BB.STATUS.DISABLED || st.state === BB.STATUS.SKIPPED) continue;
+        total++;
+        if (st.state !== 'LOADING' && st.state !== 'QUEUED') done++;
+        if (st.count > 0) withItems++;
+      }
+      return { total: total, done: done, withItems: withItems, items: session ? session.getItems().length : 0, statuses: statuses };
+    }
+
+    function ui(ru, uk) { return BB.I18n && BB.I18n.getLang && BB.I18n.getLang() === 'uk' ? uk : ru; }
+
+    // Shown only until the first variants arrive (2.8.0: the list then opens by itself)
     function renderLoader() {
       if (destroyed) return;
       var title = BB.Utils.escapeHtml(card.title || card.name || '');
       var year = BB.Utils.extractYear(card);
       var logoSrc = (BB.ASSETS && BB.ASSETS.ANDRPROD_LOGO) || '';
-      var itemsCount = session ? session.getItems().length : 0;
-      var statuses = session ? session.getStatuses() : {};
-      var totalEnabled = 0;
-      var doneCount = 0;
+      var pr = searchProgress();
       var chips = '';
-      for (var k in statuses) {
-        if (!Object.prototype.hasOwnProperty.call(statuses, k)) continue;
-        var st = statuses[k];
+      for (var k in pr.statuses) {
+        if (!Object.prototype.hasOwnProperty.call(pr.statuses, k)) continue;
+        var st = pr.statuses[k];
         if (!st || st.state === BB.STATUS.DISABLED || st.state === BB.STATUS.SKIPPED) continue;
-        totalEnabled++;
-        if (st.state !== 'LOADING' && st.state !== 'QUEUED') doneCount++;
         var meta = getSourceMeta(st.id, st.name);
-        var stTxt = (st.state === BB.STATUS.SUCCESS || st.state === BB.STATUS.PARTIAL) ? String(st.count || 0) : tr('st_' + st.state);
-        chips += '<span class="' + loaderSourceClass(st.state) + '">' + BB.Utils.escapeHtml(meta.short) + ' · ' + BB.Utils.escapeHtml(stTxt) + '</span>';
+        var stTxt = (st.state === BB.STATUS.SUCCESS || st.state === BB.STATUS.PARTIAL) ? String(st.count || 0) : (st.state === 'LOADING' || st.state === 'QUEUED' ? '…' : '—');
+        chips += '<span class="' + loaderSourceClass(st.state) + '">' + BB.Utils.escapeHtml(meta.short) + ' ' + BB.Utils.escapeHtml(stTxt) + '</span>';
       }
-
-      var statHtml = BB.Utils.escapeHtml(tr('loader_checked_prefix')) + ' <b>' + doneCount + '</b> ' + BB.Utils.escapeHtml(tr('loader_checked_of')) + ' <b>' + totalEnabled + '</b> ' + BB.Utils.escapeHtml(tr('loader_checked_suffix')) + ' • ' + BB.Utils.escapeHtml(tr('loader_found')) + ': <b>' + itemsCount + '</b>';
+      var pct = pr.total ? Math.max(4, Math.round(pr.done * 100 / pr.total)) : 4;
+      var statHtml = BB.Utils.escapeHtml(ui('Проверено', 'Перевірено')) + ' <b>' + pr.done + '</b> ' + BB.Utils.escapeHtml(ui('из', 'з')) + ' <b>' + pr.total + '</b> · ' +
+        BB.Utils.escapeHtml(ui('найдено', 'знайдено')) + ' <b>' + pr.items + '</b>';
 
       // Skeleton is built once per search; later calls only update text, so the remote focus on
       // the "show now" button is never destroyed by a re-render.
-      if (!loaderEl.find('.bb5-loader__list').length) {
+      if (!loaderEl.find('.bb5-loader__box').length) {
         loaderEl.removeClass('bb5-loader--fade').show().html(
-          (logoSrc ? '<img class="bb5-loader__logo" src="' + logoSrc + '" alt="ANDRPROD"/>' : '<div style="font-size:2em;font-weight:800;color:#fff;">ANDRPROD</div>') +
-          '<div class="bb5-loader__sub">BLUE-BUTTON NEXT</div>' +
-          '<div class="bb5-loader__movie">' + title + (year ? ' (' + year + ')' : '') + '</div>' +
-          '<div class="bb5-loader__track"><div class="bb5-loader__bar"></div></div>' +
-          '<div class="bb5-loader__stat"></div>' +
-          '<div class="bb5-loader__list"></div>' +
-          '<div class="bb5-loader__actions"></div>'
+          '<div class="bb5-loader__box">' +
+            (logoSrc ? '<img class="bb5-loader__logo" src="' + logoSrc + '" alt="ANDRPROD"/>' : '') +
+            '<div class="bb5-loader__sub">BLUE-BUTTON NEXT</div>' +
+            '<div class="bb5-loader__movie">' + title + (year ? ' (' + year + ')' : '') + '</div>' +
+            '<div class="bb5-loader__track"><div class="bb5-loader__bar"></div><div class="bb5-loader__shine"></div></div>' +
+            '<div class="bb5-loader__stat"></div>' +
+            '<div class="bb5-loader__list"></div>' +
+            '<div class="bb5-loader__actions"></div>' +
+          '</div>'
         );
       }
       loaderEl.removeClass('bb5-loader--fade').show();
+      loaderEl.find('.bb5-loader__bar').css('width', pct + '%');
       loaderEl.find('.bb5-loader__stat').html(statHtml);
       loaderEl.find('.bb5-loader__list').html(chips);
       pageEl.hide();
 
-      // Optional: show what is already found while the rest keeps loading (focusable for the remote)
       var actions = loaderEl.find('.bb5-loader__actions');
       var showNow = actions.find('.bb5-show-now');
-      if (itemsCount > 0) {
+      if (pr.items > 0) {
         if (!showNow.length) {
           showNow = $('<div class="bb5-btn bb5-btn--primary selector bb5-show-now"></div>');
           bindTvFocus(showNow);
           showNow.on('hover:enter click', wrapAction(function () { revealResults(true); }));
           actions.append(showNow);
-          showNow.text(tr('btn_show_now') + ' (' + itemsCount + ')');
           if (!loaderFocusDone) {
             loaderFocusDone = true;
             syncController(true);
           }
-        } else {
-          showNow.text(tr('btn_show_now') + ' (' + itemsCount + ')');
         }
+        showNow.text(tr('btn_show_now') + ' (' + pr.items + ')');
       }
     }
+
 
     function openEpisodeVariantsModal(epGroup, allSourceItems) {
       if (!epGroup || !epGroup.variants || !epGroup.variants.length) return;
@@ -11070,6 +11110,7 @@
 
     function renderAllVisible() {
       rememberFocus();
+      lastRenderedCount = session ? session.getItems().length : 0; // the whole list is drawn now
       renderHead();
       renderSeriesSourceRow();
       renderStatus();
@@ -11082,7 +11123,9 @@
     function revealResults(instant) {
       if (destroyed || resultsRevealed) return;
       resultsRevealed = true;
+      clearTimeout(revealTimer);
       renderAllVisible();
+      lastRenderedCount = session ? session.getItems().length : 0;
 
       if (instant) {
         loaderEl.hide().empty();
@@ -11096,73 +11139,85 @@
         loaderEl.hide().empty();
         pageEl.show();
         syncController(true);
-      }, 220);
+      }, 200);
+    }
+
+    function posterUrl() {
+      var path = card.poster_path || card.img || '';
+      if (!path) return '';
+      if (/^https?:\/\//i.test(path)) return path;
+      if (root.Lampa && root.Lampa.TMDB && typeof root.Lampa.TMDB.image === 'function') {
+        try { return root.Lampa.TMDB.image('t/p/w300' + path); } catch (e) {}
+      }
+      return 'https://image.tmdb.org/t/p/w300' + (path.charAt(0) === '/' ? path : '/' + path);
     }
 
     function renderHead() {
       var title = BB.Utils.escapeHtml(card.title || card.name || 'BLUE-BUTTON NEXT');
       var year = BB.Utils.extractYear(card);
       var isSerial = session ? session.query.isSerial : (BB.Utils.detectMediaType(card) === 'tv');
-      var typeWord = isSerial ? tr('tv') : tr('movie');
-      var logoSrc = (BB.ASSETS && BB.ASSETS.ANDRPROD_LOGO) || '';
+      var poster = posterUrl();
+      var rating = Number(card.vote_average || 0);
+      var meta = '';
+      if (year) meta += '<span>' + BB.Utils.escapeHtml(String(year)) + '</span>';
+      meta += '<span>' + BB.Utils.escapeHtml(isSerial ? tr('tv') : tr('movie')) + '</span>';
+      if (rating > 0) meta += '<span>★ ' + rating.toFixed(1) + '</span>';
+      if (isSerial && card.number_of_seasons) meta += '<span>' + BB.Utils.escapeHtml(card.number_of_seasons + ' ' + tr('seasons_short')) + '</span>';
 
-      headEl.html(
-        '<div>' +
-          '<div class="bb5-head-brand">' +
-            (logoSrc ? '<img class="bb5-andrprod-logo" src="' + logoSrc + '" alt="ANDRPROD"/>' : '<span class="bb5-brand-sub">ANDRPROD</span>') +
-            '<span class="bb5-brand-sub">BLUE-BUTTON NEXT ' + BB.VERSION + '</span>' +
-          '</div>' +
-          '<div class="bb5-title">' + title + '</div>' +
-          '<div class="bb5-meta">' + (year ? (year + ' · ') : '') + BB.Utils.escapeHtml(typeWord) + '</div>' +
+      headEl.attr('class', 'bb5-hero').html(
+        (poster ? '<div class="bb5-hero__poster"><img src="' + BB.Utils.escapeHtml(poster) + '" alt="" decoding="async"/></div>' : '') +
+        '<div class="bb5-hero__info">' +
+          '<div class="bb5-hero__brand">BLUE-BUTTON NEXT<span>' + BB.Utils.escapeHtml(BB.VERSION) + '</span></div>' +
+          '<div class="bb5-hero__title">' + title + '</div>' +
+          '<div class="bb5-hero__meta">' + meta + '</div>' +
         '</div>'
       );
+      headEl.find('.bb5-hero__info').append(statusEl);
+    }
+
+    function plural(n, one, few, many) {
+      var a = Math.abs(n) % 100, b = a % 10;
+      if (a > 10 && a < 20) return many;
+      if (b > 1 && b < 5) return few;
+      if (b === 1) return one;
+      return many;
     }
 
     function renderStatus() {
+      var pr = searchProgress();
+      var running = !!(session && !session.isFinished());
       var isSerial = !!(session && session.query.isSerial);
-      var rawAll = session ? session.getItems() : [];
-      var filtered = isSerial
-        ? (seriesNav.level === 'variants'
-            ? getVariantsForSourceEpisode(rawAll, seriesNav.sourceId, seriesNav.season, seriesNav.episode, activeFilter)
-            : (seriesNav.level === 'episodes'
-                ? getEpisodesForSourceSeason(rawAll, seriesNav.sourceId, seriesNav.season)
-                : (seriesNav.level === 'seasons'
-                    ? getSeasonsForSource(rawAll, seriesNav.sourceId)
-                    : getSeriesSourceFolders(rawAll))))
-        : filterAndSortItems(rawAll, activeFilter, false);
-      var statuses = session ? session.getStatuses() : {};
-      var okSources = 0;
-      for (var k in statuses) {
-        if (Object.prototype.hasOwnProperty.call(statuses, k) && statuses[k] && statuses[k].count > 0) okSources++;
+      var shown = isSerial ? pr.items : filterAndSortItems(session ? session.getItems() : [], activeFilter, false).length;
+      var html;
+      if (running) {
+        var pct = pr.total ? Math.round(pr.done * 100 / pr.total) : 0;
+        html = '<span class="bb5-status__dot bb5-status__dot--run"></span>' +
+          '<span>' + BB.Utils.escapeHtml(ui('Ищем', 'Шукаємо')) + ' · <b>' + pr.done + '</b> ' + BB.Utils.escapeHtml(ui('из', 'з')) + ' <b>' + pr.total + '</b> ' + BB.Utils.escapeHtml(ui('источников', 'джерел')) +
+          ' · ' + BB.Utils.escapeHtml(ui('найдено', 'знайдено')) + ' <b>' + pr.items + '</b></span>' +
+          '<span class="bb5-status__track"><span class="bb5-status__bar" style="display:block;width:' + pct + '%"></span></span>';
+      } else {
+        var secs = searchStartedAt ? Math.max(1, Math.round(((searchFinishedAt || Date.now()) - searchStartedAt) / 1000)) : 0;
+        html = '<span class="bb5-status__dot"></span>' +
+          '<span><b>' + pr.items + '</b> ' + BB.Utils.escapeHtml(plural(pr.items, ui('вариант', 'варіант'), ui('варианта', 'варіанти'), ui('вариантов', 'варіантів'))) +
+          ' · <b>' + pr.withItems + '</b> ' + BB.Utils.escapeHtml(plural(pr.withItems, ui('источник', 'джерело'), ui('источника', 'джерела'), ui('источников', 'джерел'))) +
+          (secs && !(session && session.isFromCache()) ? ' · ' + secs + ' ' + BB.Utils.escapeHtml(ui('с', 'с')) : '') +
+          (session && session.isFromCache() ? ' · ' + BB.Utils.escapeHtml(tr('from_cache')) : '') + '</span>';
       }
-      var cacheNote = (session && session.isFromCache())
-        ? (' <span class="bb5-stat-pill" style="opacity:.72;">' + BB.Utils.escapeHtml(tr('from_cache')) + '</span>')
-        : ((session && !session.isFinished()) ? (' <span class="bb5-stat-pill" style="color:#93c5fd;">' + BB.Utils.escapeHtml(tr('loader_searching')) + '...</span>') : '');
-      var partialCount = 0;
-      var corsCount = 0;
-      for (var ks in statuses) {
-        if (!Object.prototype.hasOwnProperty.call(statuses, ks) || !statuses[ks]) continue;
-        if (statuses[ks].partial) partialCount++;
-        if (statuses[ks].state === BB.STATUS.CORS_ERROR) corsCount++;
-      }
+      if (!isSerial && shown !== pr.items) html += '<span>· ' + BB.Utils.escapeHtml(ui('показано', 'показано')) + ' <b>' + shown + '</b></span>';
+      statusEl.html(html);
+
       var notes = '';
-      if (partialCount) notes += '<div class="bb5-note">' + BB.Utils.escapeHtml(tr('note_partial').replace('{n}', partialCount)) + '</div>';
-      var modeCur = BB.SourceManager.getSourceMode ? BB.SourceManager.getSourceMode() : 'hybrid';
-      var participatingCount = 0;
-      for (var kp in statuses) {
-        if (Object.prototype.hasOwnProperty.call(statuses, kp) && statuses[kp] && statuses[kp].state !== BB.STATUS.DISABLED && statuses[kp].state !== BB.STATUS.SKIPPED) participatingCount++;
+      var partialCount = 0, corsCount = 0;
+      for (var ks in pr.statuses) {
+        if (!Object.prototype.hasOwnProperty.call(pr.statuses, ks) || !pr.statuses[ks]) continue;
+        if (pr.statuses[ks].partial) partialCount++;
+        if (pr.statuses[ks].state === BB.STATUS.CORS_ERROR) corsCount++;
       }
-      if (modeCur === 'installed') notes += '<div class="bb5-note">' + BB.Utils.escapeHtml(tr('note_mode_installed').replace('{n}', participatingCount)) + '</div>';
-      else if (modeCur === 'builtin') notes += '<div class="bb5-note">' + BB.Utils.escapeHtml(tr('note_mode_builtin')) + '</div>';
+      if (!running && partialCount) notes += '<div class="bb5-note">' + BB.Utils.escapeHtml(tr('note_partial').replace('{n}', partialCount)) + '</div>';
       if (corsCount && isDesktopApp()) notes += '<div class="bb5-note">' + BB.Utils.escapeHtml(tr('note_desktop_cors').replace('{n}', corsCount)) + '</div>';
-      statusEl.html(
-        '<span class="bb5-stat-pill">' + BB.Utils.escapeHtml(isSerial ? tr('stat_series') : tr('stat_movies')) + ': <b>' + (filtered.length ? 1 : 0) + '</b></span>' +
-        '<span class="bb5-stat-pill">' + BB.Utils.escapeHtml(tr('stat_variants')) + ': <b>' + filtered.length + '</b></span>' +
-        '<span class="bb5-stat-pill">' + BB.Utils.escapeHtml(tr('stat_sources_ok')) + ': <b>' + okSources + '</b></span>' +
-        cacheNote
-      );
       notesEl.html(notes);
     }
+
 
     function openSeasonSelector() {
       var items = session ? session.getItems() : [];
@@ -11328,389 +11383,350 @@
       });
     }
 
+    // ---------------------------------------------------------------- 2.8.0 toolbar + list
+    var ICON = {
+      play: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>',
+      next: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>',
+      back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>',
+      retry: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
+      gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>',
+      folder: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>',
+      plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>'
+    };
+
+    function qInfo(item) {
+      var r = Number(item && item.qualityRank || 0);
+      if (!r && item && item.quality) { var m = /(\d{3,4})/.exec(String(item.quality)); if (m) r = Number(m[1]); else if (/4k|uhd/i.test(item.quality)) r = 2160; }
+      if (r >= 2160) return { key: '4k', cls: 'bb5-q bb5-q--4k', txt: '4K', sec: '4K · Ultra HD', order: 6 };
+      if (r >= 1440) return { key: '2k', cls: 'bb5-q bb5-q--2k', txt: '2K', sec: '2K · 1440p', order: 5 };
+      if (r >= 1080) return { key: 'fhd', cls: 'bb5-q bb5-q--fhd', txt: '1080', sec: 'Full HD · 1080p', order: 4 };
+      if (r >= 720) return { key: 'hd', cls: 'bb5-q bb5-q--hd', txt: '720', sec: 'HD · 720p', order: 3 };
+      if (r > 0) return { key: 'sd', cls: 'bb5-q bb5-q--sd', txt: String(r), sec: 'SD', order: 2 };
+      return { key: 'unk', cls: 'bb5-q', txt: '?', sec: ui('Качество не указано', 'Якість не вказана'), order: 1 };
+    }
+
+    function voiceText(item) {
+      var v = String(item && item.voice || '').trim();
+      return (!v || v === 'Default') ? ui('Озвучка не указана', 'Озвучення не вказане') : v;
+    }
+
+    function sourceText(name) {
+      // "Онлайн Мод [Filmix]" -> "Онлайн Мод · Filmix"
+      return String(name || '').replace(/\s*\(плагин\)\s*/g, ' ').replace(/\s*\[([^\]]+)\]\s*$/, ' · $1').replace(/\s{2,}/g, ' ').trim();
+    }
+
+    function playItem(item, list) {
+      if (root.Lampa && root.Lampa.Noty) root.Lampa.Noty.show(tr('launching') + ': ' + sourceText(item.sourceName) + ' (' + qInfo(item).txt + ')');
+      BB.PlayerManager.play(item, list, session.query, function () {}, function (err) {
+        if (root.Lampa && root.Lampa.Noty) root.Lampa.Noty.show(tr('play_error') + ': ' + (err && err.message || 'unknown'));
+      });
+    }
+
+    // One variant: [quality] voice / source · balancer · format  [lang] (▶)
+    function variantRow(item, list, leftHtml) {
+      var q = qInfo(item);
+      var lang = String(item.language || '').toUpperCase();
+      var row = $(
+        '<div class="bb5-row selector">' +
+          (leftHtml || '<div class="' + q.cls + '">' + BB.Utils.escapeHtml(q.txt) + '</div>') +
+          '<div class="bb5-row__body">' +
+            '<div class="bb5-row__title"></div>' +
+            '<div class="bb5-row__sub"><span class="bb5-dot" style="background:' + getSourceMeta(item.sourceId).dot + '"></span><span class="bb5-row__src"></span></div>' +
+          '</div>' +
+          '<div class="bb5-row__tags">' +
+            (leftHtml ? '<span class="bb5-tag">' + BB.Utils.escapeHtml(q.txt) + '</span>' : '') +
+            (lang ? '<span class="bb5-tag">' + BB.Utils.escapeHtml(lang) + '</span>' : '') +
+          '</div>' +
+          '<div class="bb5-row__go">' + ICON.play + '</div>' +
+        '</div>'
+      );
+      row.find('.bb5-row__title').text(voiceText(item));
+      row.find('.bb5-row__src').text(sourceText(item.sourceName) + ' · ' + String(item.format || 'hls').toUpperCase() + (item.releaseTag ? ' · ' + item.releaseTag : ''));
+      bindTvFocus(row);
+      row.on('hover:enter click', wrapAction(function () { playItem(item, list); }));
+      return row;
+    }
+
+    function navRow(iconHtml, color, title, sub, onEnter) {
+      var row = $(
+        '<div class="bb5-row selector">' +
+          '<div class="bb5-ico" style="color:' + color + '">' + iconHtml + '</div>' +
+          '<div class="bb5-row__body"><div class="bb5-row__title"></div><div class="bb5-row__sub"></div></div>' +
+          '<div class="bb5-row__go">' + ICON.next + '</div>' +
+        '</div>'
+      );
+      row.find('.bb5-row__title').text(title);
+      row.find('.bb5-row__sub').text(sub);
+      bindTvFocus(row);
+      row.on('hover:enter click', wrapAction(onEnter));
+      return row;
+    }
+
+    function chip(key, value, on, onEnter, iconHtml, extraCls) {
+      var el = $('<div class="bb5-chip selector' + (on ? ' bb5-chip--on' : '') + (extraCls ? ' ' + extraCls : '') + '"></div>');
+      if (iconHtml) el.append(iconHtml);
+      if (key) el.append($('<span class="bb5-chip__k"></span>').text(key));
+      if (value) el.append($('<span class="bb5-chip__v"></span>').text(value));
+      bindTvFocus(el);
+      el.on('hover:enter click', wrapAction(onEnter));
+      return el;
+    }
+
+    function qualityValue() {
+      var q = activeFilter.quality;
+      if (q === 'all') return ui('все', 'усі');
+      if (q === 'below_480') return tr('q_below_480');
+      if (q === 'unknown') return tr('q_unknown');
+      if (q === '2160p') return '4K';
+      if (q === '1440p') return '2K';
+      return q;
+    }
+
+    function openSourceSelector() {
+      if (!session || !root.Lampa || !root.Lampa.Select) return;
+      var statuses = session.getStatuses();
+      var list = [];
+      for (var k in statuses) {
+        if (!Object.prototype.hasOwnProperty.call(statuses, k)) continue;
+        var st = statuses[k];
+        if (st && st.count > 0) list.push(st);
+      }
+      list.sort(function (a, b) { return b.count - a.count; });
+      var items = [{ title: ui('Все источники', 'Усі джерела') + ' (' + session.getItems().length + ')', value: 'all', selected: activeFilter.sourceId === 'all' }];
+      for (var i = 0; i < list.length; i++) {
+        items.push({ title: sourceText(getSourceMeta(list[i].id, list[i].name).short) + ' (' + list[i].count + ')', value: list[i].id, selected: activeFilter.sourceId === list[i].id });
+      }
+      root.Lampa.Select.show({
+        title: ui('Источник', 'Джерело'),
+        items: items,
+        onSelect: function (a) {
+          activeFilter.sourceId = a.value;
+          renderAllVisible();
+          syncController(false);
+        },
+        onBack: function () { if (root.Lampa.Controller) root.Lampa.Controller.toggle('content'); }
+      });
+    }
+
     function renderBar() {
       barEl.empty();
       var isSerial = !!(session && session.query.isSerial);
 
-      if (isSerial) {
-        if (seriesNav.level !== 'sources') {
-          var btnBack = $('<div class="bb5-btn selector"></div>').text(tr('btn_back'));
-          btnBack.on('hover:enter click', function () { stepBackSeries(); });
-          barEl.append(btnBack);
-        }
-
-        var crumbParts = [];
-        if (seriesNav.level === 'sources') {
-          crumbParts.push(tr('series_folders_title'));
-        } else {
-          crumbParts.push(getSourceMeta(seriesNav.sourceId).short);
-          if (seriesNav.season !== null) crumbParts.push(tr('season_n') + ' ' + seriesNav.season);
-          if (seriesNav.episode !== null) crumbParts.push(tr('episode_n') + ' ' + seriesNav.episode);
-        }
-        barEl.append($('<span class="bb5-crumb"></span>').text(crumbParts.join(' → ')));
-
-        if (seriesNav.level === 'variants') {
-          var sqDisplay = activeFilter.quality === 'below_480' ? tr('q_below_480')
-            : (activeFilter.quality === 'unknown' ? tr('q_unknown')
-            : (activeFilter.quality === '2160p' ? '4K'
-            : (activeFilter.quality === '1440p' ? '2K' : activeFilter.quality)));
-          var sqLabel = activeFilter.quality === 'all' ? tr('btn_quality') : (tr('btn_quality') + ': ' + sqDisplay);
-          var btnSQual = $('<div class="bb5-btn selector' + (activeFilter.quality !== 'all' ? ' bb5-btn--active' : '') + '"></div>').text(sqLabel);
-          btnSQual.on('hover:enter click', openQualitySelector);
-          barEl.append(btnSQual);
-
-          var svLabel = activeFilter.voice === 'all' ? tr('btn_voice') : (tr('btn_voice') + ': ' + activeFilter.voice.slice(0, 18));
-          var btnSVoice = $('<div class="bb5-btn selector' + (activeFilter.voice !== 'all' ? ' bb5-btn--active' : '') + '"></div>').text(svLabel);
-          btnSVoice.on('hover:enter click', openVoiceSelector);
-          barEl.append(btnSVoice);
-        }
-      } else {
-        var qDisplay = activeFilter.quality === 'below_480' ? tr('q_below_480')
-          : (activeFilter.quality === 'unknown' ? tr('q_unknown')
-          : (activeFilter.quality === '2160p' ? '4K'
-          : (activeFilter.quality === '1440p' ? '2K' : activeFilter.quality)));
-        var qLabel = activeFilter.quality === 'all' ? tr('btn_quality') : (tr('btn_quality') + ': ' + qDisplay);
-        var btnQual = $('<div class="bb5-btn selector' + (activeFilter.quality !== 'all' ? ' bb5-btn--active' : '') + '"></div>').text(qLabel);
-        btnQual.on('hover:enter click', openQualitySelector);
-        barEl.append(btnQual);
-
-        var vLabel = activeFilter.voice === 'all' ? tr('btn_voice') : (tr('btn_voice') + ': ' + activeFilter.voice.slice(0, 18));
-        var btnVoice = $('<div class="bb5-btn selector' + (activeFilter.voice !== 'all' ? ' bb5-btn--active' : '') + '"></div>').text(vLabel);
-        btnVoice.on('hover:enter click', openVoiceSelector);
-        barEl.append(btnVoice);
+      if (isSerial && seriesNav.level !== 'sources') {
+        barEl.append(chip('', ui('Назад', 'Назад'), false, function () { stepBackSeries(); }, ICON.back));
+        var crumb = [sourceText(getSourceMeta(seriesNav.sourceId).short)];
+        if (seriesNav.season !== null) crumb.push(tr('season_n') + ' ' + seriesNav.season);
+        if (seriesNav.episode !== null) crumb.push(tr('episode_n') + ' ' + seriesNav.episode);
+        barEl.append($('<span class="bb5-crumb"></span>').text(crumb.join(' › ')));
       }
 
+      if (!isSerial || seriesNav.level === 'variants') {
+        barEl.append(chip(ui('Качество', 'Якість'), qualityValue(), activeFilter.quality !== 'all', openQualitySelector));
+        barEl.append(chip(ui('Озвучка', 'Озвучення'), activeFilter.voice === 'all' ? ui('все', 'усі') : activeFilter.voice.slice(0, 22), activeFilter.voice !== 'all', openVoiceSelector));
+      }
       if (!isSerial) {
-        var srcLabel = activeFilter.sourceId === 'all'
-          ? (tr('btn_sources') + (sourcesDrawerOpen ? ' ▲' : ' ▼'))
-          : (tr('btn_source_one') + ': ' + getSourceMeta(activeFilter.sourceId).short + (sourcesDrawerOpen ? ' ▲' : ' ▼'));
-        var btnSources = $('<div class="bb5-btn selector' + (sourcesDrawerOpen || activeFilter.sourceId !== 'all' ? ' bb5-btn--active' : '') + '"></div>').text(srcLabel);
-        btnSources.on('hover:enter click', function () {
-          sourcesDrawerOpen = !sourcesDrawerOpen;
-          renderBar();
-          renderSourcesDrawer();
-          syncController(false);
-        });
-        barEl.append(btnSources);
+        barEl.append(chip(ui('Источник', 'Джерело'), activeFilter.sourceId === 'all' ? ui('все', 'усі') : sourceText(getSourceMeta(activeFilter.sourceId).short).slice(0, 22), activeFilter.sourceId !== 'all', openSourceSelector));
       }
 
-      var btnRetry = bindTvFocus($('<div class="bb5-btn bb5-btn--primary selector"></div>').text(tr('btn_retry')));
-      btnRetry.on('hover:enter click', wrapAction(function () { startSearch(true); }));
-      barEl.append(btnRetry);
-
-      if (BB.PluginDiscovery) {
-        var btnPlugins = bindTvFocus($('<div class="bb5-btn selector"></div>').text(tr('btn_plugins')));
-        btnPlugins.on('hover:enter click', wrapAction(function () { openPluginsModal(); }));
-        barEl.append(btnPlugins);
+      // variants found after the list was drawn (the list is not redrawn under the user's focus)
+      var fresh = resultsRevealed && session ? session.getItems().length - lastRenderedCount : 0;
+      if (fresh > 0) {
+        barEl.append(chip('', ui('Новые', 'Нові') + ' +' + fresh, false, function () {
+          renderAllVisible();
+          syncController(true);
+        }, ICON.plus, 'bb5-chip--accent'));
       }
 
-      var btnSettings = bindTvFocus($('<div class="bb5-btn selector"></div>').text(tr('btn_settings')));
-      btnSettings.on('hover:enter click', wrapAction(function () {
+      barEl.append(chip('', ui('Повторить', 'Повторити'), false, function () { startSearch(true); }, ICON.retry));
+      barEl.append(chip('', ui('Настройки', 'Налаштування'), false, function () {
         openSettingsModal(function () {
           renderAllVisible();
           syncController(false);
         });
-      }));
-      barEl.append(btnSettings);
-      barEl.find('.selector').each(function () { bindTvFocus($(this)); });
+      }, ICON.gear));
     }
 
+    // 2.8.0: the horizontal sources drawer is replaced by the "Источник" chip (Lampa.Select)
     function renderSourcesDrawer() {
-      if (!sourcesDrawerOpen || !session || (session.query && session.query.isSerial)) {
-        srcDrawerEl.hide().empty();
-        return;
-      }
-      srcDrawerEl.show().empty();
+      sourcesDrawerOpen = false;
+      srcDrawerEl.hide().empty();
+    }
 
-      var statuses = session.getStatuses();
-      var adapters = BB.SourceManager.list();
-      var totalCount = session.getItems().length;
-
-      var allTile = $(
-        '<div class="bb5-src-tile selector' + (activeFilter.sourceId === 'all' ? ' bb5-src-tile--active' : '') + '">' +
-          '<span class="bb5-src-dot" style="background:#3b82f6;"></span>' +
-          '<span>' + BB.Utils.escapeHtml(tr('all_sources')) + '</span>' +
-          '<span class="bb5-src-cnt">' + totalCount + '</span>' +
-        '</div>'
-      );
-      bindTvFocus(allTile);
-      allTile.on('hover:enter click', function () {
-        activeFilter.sourceId = 'all';
-        renderAllVisible();
-        syncController(false);
-      });
-      srcDrawerEl.append(allTile);
-
-      var list = [];
-      for (var i = 0; i < adapters.length; i++) {
-        var st = statuses[adapters[i].id];
-        if (!st || st.state === BB.STATUS.DISABLED || st.state === BB.STATUS.SKIPPED) continue;
-        list.push({ ad: adapters[i], st: st });
-      }
-      list.sort(function (a, b) {
-        if (b.st.count !== a.st.count) return b.st.count - a.st.count;
-        return (b.ad.priority || 0) - (a.ad.priority || 0);
-      });
-
-      for (var k = 0; k < list.length; k++) {
-        (function (entry) {
-          var ad = entry.ad;
-          var st = entry.st;
-          var meta = getSourceMeta(ad.id, ad.name);
-          var isSel = activeFilter.sourceId === ad.id;
-          var stLabel = tr('st_' + st.state);
-          var stText = st.count > 0 ? '' : ('<span class="bb5-src-st">' + BB.Utils.escapeHtml(stLabel) + '</span>');
-
-          var tile = $(
-            '<div class="bb5-src-tile selector' + (isSel ? ' bb5-src-tile--active' : '') + '">' +
-              '<span class="bb5-src-dot" style="background:' + meta.dot + ';"></span>' +
-              '<span>' + BB.Utils.escapeHtml(meta.short) + '</span>' +
-              '<span class="bb5-src-cnt">' + (st.count || 0) + '</span>' +
-              stText +
-            '</div>'
-          );
-          bindTvFocus(tile);
-          tile.on('hover:enter click', function () {
-            activeFilter.sourceId = (activeFilter.sourceId === ad.id) ? 'all' : ad.id;
-            renderAllVisible();
-            syncController(false);
-          });
-          srcDrawerEl.append(tile);
-        })(list[k]);
-      }
+    function emptyBlock() {
+      return $('<div class="bb5-empty"></div>').text(session && session.isFinished() ? tr('empty_results') : ui('Ищем варианты…', 'Шукаємо варіанти…'));
     }
 
     function renderGrid() {
       gridEl.empty();
       var isSerial = !!(session && session.query.isSerial);
-      var filtered = filterAndSortItems(session ? session.getItems() : [], activeFilter, isSerial);
+      var allItems = session ? session.getItems() : [];
+      lastRenderedCount = allItems.length;
 
       if (isSerial) {
-        var allSeriesItems = session ? session.getItems() : [];
-        var folderSvg = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>';
-
-        // SCREEN 1: Source Folders (each source is an independent folder)
+        // 1. one folder per source
         if (seriesNav.level === 'sources') {
-          var folders = getSeriesSourceFolders(allSeriesItems);
-          if (!folders.length) {
-            if (session && session.isFinished()) {
-              gridEl.append($('<div class="bb5-empty" style="grid-column:1/-1;"></div>').text(tr('empty_results')));
-            }
-            return;
-          }
+          var folders = getSeriesSourceFolders(allItems);
+          if (!folders.length) { gridEl.append(emptyBlock()); return; }
           for (var fi = 0; fi < folders.length; fi++) {
             (function (folder) {
-              var fEl = $(
-                '<div class="bb5-folder selector">' +
-                  '<div class="bb5-folder__top">' +
-                    '<div class="bb5-folder__icon" style="color:' + folder.dot + ';">' + folderSvg + '</div>' +
-                    '<span class="bb5-src-dot" style="background:' + folder.dot + ';"></span>' +
-                  '</div>' +
-                  '<div class="bb5-folder__title">' + BB.Utils.escapeHtml(folder.name) + '</div>' +
-                  '<div class="bb5-folder__meta">' + folder.seasonCount + ' ' + BB.Utils.escapeHtml(tr('seasons_short')) + ' · ' + folder.episodeCount + ' ' + BB.Utils.escapeHtml(tr('episodes_short')) + '</div>' +
-                '</div>'
-              );
-              bindTvFocus(fEl);
-              fEl.on('hover:enter click', wrapAction(function () {
-                seriesNav.level = 'seasons';
-                seriesNav.sourceId = folder.sourceId;
-                seriesNav.season = null;
-                seriesNav.episode = null;
-                renderAllVisible();
-                syncController(true);
-              }));
-              gridEl.append(fEl);
+              gridEl.append(navRow(ICON.folder, folder.dot, sourceText(folder.name),
+                folder.seasonCount + ' ' + tr('seasons_short') + ' · ' + folder.episodeCount + ' ' + tr('episodes_short'),
+                function () {
+                  seriesNav.level = 'seasons';
+                  seriesNav.sourceId = folder.sourceId;
+                  seriesNav.season = null;
+                  seriesNav.episode = null;
+                  renderAllVisible();
+                  syncController(true);
+                }));
             })(folders[fi]);
           }
           return;
         }
 
-        // SCREEN 2: Seasons of ONLY the selected source (strictly sorted ascending)
+        // 2. seasons of the chosen source
         if (seriesNav.level === 'seasons') {
-          var srcSeasons = getSeasonsForSource(allSeriesItems, seriesNav.sourceId);
-          var srcMeta = getSourceMeta(seriesNav.sourceId);
-          if (!srcSeasons.length) {
-            if (session && session.isFinished()) {
-              gridEl.append($('<div class="bb5-empty" style="grid-column:1/-1;"></div>').text(tr('empty_results')));
-            }
-            return;
-          }
-          for (var si = 0; si < srcSeasons.length; si++) {
+          var seasons = getSeasonsForSource(allItems, seriesNav.sourceId);
+          if (!seasons.length) { gridEl.append(emptyBlock()); return; }
+          var tiles = $('<div class="bb5-tiles"></div>');
+          for (var si = 0; si < seasons.length; si++) {
             (function (sNode) {
-              var sEl = $(
-                '<div class="bb5-folder selector">' +
-                  '<div class="bb5-folder__top">' +
-                    '<div class="bb5-folder__icon" style="color:' + srcMeta.dot + ';">' + folderSvg + '</div>' +
-                    '<span class="bb5-src-cnt">' + BB.Utils.escapeHtml(srcMeta.short) + '</span>' +
-                  '</div>' +
-                  '<div class="bb5-folder__title">' + BB.Utils.escapeHtml(tr('season_n') + ' ' + sNode.season) + '</div>' +
-                  '<div class="bb5-folder__meta">' + sNode.episodeCount + ' ' + BB.Utils.escapeHtml(tr('episodes_short')) + '</div>' +
-                '</div>'
-              );
-              bindTvFocus(sEl);
-              sEl.on('hover:enter click', wrapAction(function () {
+              var t = $('<div class="bb5-tile selector"><div class="bb5-tile__t"></div><div class="bb5-tile__s"></div></div>');
+              t.find('.bb5-tile__t').text(tr('season_n') + ' ' + sNode.season);
+              t.find('.bb5-tile__s').text(sNode.episodeCount + ' ' + tr('episodes_short'));
+              bindTvFocus(t);
+              t.on('hover:enter click', wrapAction(function () {
                 seriesNav.level = 'episodes';
                 seriesNav.season = sNode.season;
                 seriesNav.episode = null;
                 renderAllVisible();
                 syncController(true);
               }));
-              gridEl.append(sEl);
-            })(srcSeasons[si]);
+              tiles.append(t);
+            })(seasons[si]);
           }
+          gridEl.append(tiles);
           return;
         }
 
-        // SCREEN 3: Episodes of ONLY the selected source & season
+        // 3. episodes of the chosen source & season
         if (seriesNav.level === 'episodes') {
-          var epList = getEpisodesForSourceSeason(allSeriesItems, seriesNav.sourceId, seriesNav.season);
-          if (!epList.length) {
-            if (session && session.isFinished()) {
-              gridEl.append($('<div class="bb5-empty" style="grid-column:1/-1;"></div>').text(tr('empty_results')));
-            }
-            return;
-          }
-          for (var ei = 0; ei < epList.length; ei++) {
-            (function (epNode) {
-              var best = epNode.bestItem;
-              var vCount = epNode.variants.length;
-              var epHeading = tr('episode_n') + ' ' + epNode.episode + (epNode.episodeTitle ? (' — ' + epNode.episodeTitle) : '');
-              var qBadgeText = best.quality === 'Unknown' ? tr('q_unknown') : best.quality;
-              var subText = vCount > 1
-                ? (vCount + ' ' + tr('stat_variants').toLowerCase() + ' · ' + (best.voice || 'Default'))
-                : ((best.voice || 'Default') + ' · ' + (best.format || 'hls').toUpperCase());
-              var cEl = $(
-                '<div class="bb5-card selector">' +
-                  '<div class="bb5-card__poster">' +
-                    (cardThumbUrl ? '<img class="bb5-card__img" loading="lazy" decoding="async" src="' + BB.Utils.escapeHtml(cardThumbUrl) + '" alt=""/>' : '') +
-                    '<div class="bb5-card__shade"></div>' +
-                    '<div class="bb5-card__play"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="8 5 19 12 8 19 8 5"/></svg></div>' +
-                    '<div class="bb5-card__epnum">' + BB.Utils.escapeHtml(epNode.seLabel) + '</div>' +
-                    '<div class="' + qualityBadgeClass(best.qualityRank) + '">' + BB.Utils.escapeHtml(qBadgeText) + '</div>' +
-                    '<div class="bb5-card__srcbadge">' + BB.Utils.escapeHtml(epNode.sourceName) + '</div>' +
-                  '</div>' +
-                  '<div class="bb5-card__body">' +
-                    '<div class="bb5-card__title">' + BB.Utils.escapeHtml(epHeading) + '</div>' +
-                    '<div class="bb5-card__sub">' + BB.Utils.escapeHtml(subText) + '</div>' +
-                    '<div class="bb5-card__src">' + BB.Utils.escapeHtml(epNode.sourceName + ' · ' + qBadgeText) + '</div>' +
-                  '</div>' +
+          var eps = getEpisodesForSourceSeason(allItems, seriesNav.sourceId, seriesNav.season);
+          if (!eps.length) { gridEl.append(emptyBlock()); return; }
+          for (var ei = 0; ei < eps.length; ei++) {
+            (function (ep) {
+              var best = ep.bestItem;
+              var q = qInfo(best);
+              var vCount = ep.variants.length;
+              var row = $(
+                '<div class="bb5-row selector">' +
+                  '<div class="bb5-ep"></div>' +
+                  '<div class="bb5-row__body"><div class="bb5-row__title"></div><div class="bb5-row__sub"></div></div>' +
+                  '<div class="bb5-row__tags">' + (q.key !== 'unk' ? '<span class="bb5-tag">' + BB.Utils.escapeHtml(q.txt) + '</span>' : '') + '</div>' +
+                  '<div class="bb5-row__go">' + (vCount > 1 ? ICON.next : ICON.play) + '</div>' +
                 '</div>'
               );
-              bindTvFocus(cEl);
-              cEl.on('hover:enter click', wrapAction(function () {
+              row.find('.bb5-ep').text(ep.seLabel || ('E' + ep.episode));
+              // "Ведьмак (1 серия)" only repeats the number -> not shown
+              var epName = String(ep.episodeTitle || '').trim();
+              if (/(?:сери[яи]|серія|episode|епізод|эпизод)\s*\d|\d+\s*(?:сери[яи]|серія)/i.test(epName)) epName = '';
+              row.find('.bb5-row__title').text(tr('episode_n') + ' ' + ep.episode + (epName ? ' — ' + epName : ''));
+              row.find('.bb5-row__sub').text(vCount > 1
+                ? (vCount + ' ' + plural(vCount, ui('вариант', 'варіант'), ui('варианта', 'варіанти'), ui('вариантов', 'варіантів')) + ' · ' + voiceText(best))
+                : voiceText(best));
+              bindTvFocus(row);
+              row.on('hover:enter click', wrapAction(function () {
+                if (vCount === 1) { playItem(best, ep.variants); return; }
                 seriesNav.level = 'variants';
-                seriesNav.episode = epNode.episode;
+                seriesNav.episode = ep.episode;
                 activeFilter.quality = 'all';
                 activeFilter.voice = 'all';
                 renderAllVisible();
                 syncController(true);
               }));
-              gridEl.append(cEl);
-            })(epList[ei]);
+              gridEl.append(row);
+            })(eps[ei]);
           }
           return;
         }
 
-        // SCREEN 4: Real Quality & Voiceover Variants of ONLY the selected episode & source
-        var variants = getVariantsForSourceEpisode(allSeriesItems, seriesNav.sourceId, seriesNav.season, seriesNav.episode, activeFilter);
-        if (!variants.length) {
-          gridEl.append($('<div class="bb5-empty" style="grid-column:1/-1;"></div>').text(tr('empty_results')));
-          return;
-        }
-        var varListEl = $('<div class="bb5-var-list"></div>');
-        for (var vi = 0; vi < variants.length; vi++) {
-          (function (vItem) {
-            var qLabelText = vItem.quality === 'Unknown' ? tr('q_unknown')
-              : (vItem.quality === '2160p' ? '4K (2160p)'
-              : (vItem.quality === '1440p' ? '2K (1440p)' : vItem.quality));
-            var row = $(
-              '<div class="bb5-var-row selector">' +
-                '<div class="bb5-var-row__main">' +
-                  '<div class="bb5-var-row__top">' + BB.Utils.escapeHtml((vItem.voice || 'Default') + ' · ' + qLabelText) + '</div>' +
-                  '<div class="bb5-var-row__sub">' + BB.Utils.escapeHtml(vItem.sourceName + ' · ' + (vItem.format || 'hls').toUpperCase() + ' · ' + (vItem.language || 'ru').toUpperCase()) + '</div>' +
-                '</div>' +
-                '<span class="bb5-btn bb5-btn--primary">' + BB.Utils.escapeHtml(qLabelText) + '</span>' +
-              '</div>'
-            );
-            bindTvFocus(row);
-            row.on('hover:enter click', wrapAction(function () {
-              if (root.Lampa && root.Lampa.Noty) {
-                root.Lampa.Noty.show(tr('launching') + ': ' + vItem.sourceName + ' (' + qLabelText + ')');
-              }
-              BB.PlayerManager.play(vItem, variants, session.query, function () {}, function (err) {
-                if (root.Lampa && root.Lampa.Noty) {
-                  root.Lampa.Noty.show(tr('play_error') + ': ' + (err && err.message || 'unknown'));
-                }
-              });
-            }));
-            varListEl.append(row);
-          })(variants[vi]);
-        }
-        gridEl.append(varListEl);
+        // 4. variants of one episode
+        var variants = getVariantsForSourceEpisode(allItems, seriesNav.sourceId, seriesNav.season, seriesNav.episode, activeFilter);
+        if (!variants.length) { gridEl.append(emptyBlock()); return; }
+        for (var vi = 0; vi < variants.length; vi++) gridEl.append(variantRow(variants[vi], variants));
         return;
       }
 
-      if (!filtered.length) {
-        if (session && session.isFinished()) {
-          gridEl.append($('<div class="bb5-empty" style="grid-column:1/-1;"></div>').text(tr('empty_results')));
-        }
-        return;
-      }
-
-      var movieTitle = card.title || card.name || '';
+      // Films: variants grouped by quality (best first), the sorter's order kept inside a group
+      var filtered = filterAndSortItems(allItems, activeFilter, false);
+      if (!filtered.length) { gridEl.append(emptyBlock()); return; }
+      var groups = {}, order = [];
       for (var j = 0; j < filtered.length; j++) {
-        (function (item) {
-          var hasSE = item.mediaType === 'tv' && (item.season !== null || item.episode !== null);
-          var seTag = hasSE ? formatSE(item.season, item.episode) : '';
-          var cardTitle = (seTag ? (seTag + ' · ') : '') + (movieTitle || item.title || 'Видео');
-          var subLine = (item.voice || 'Default') + ' · ' + (item.format || 'hls').toUpperCase();
-          var srcLine = item.sourceName + ' · ' + item.quality + (item.releaseTag ? (' ' + item.releaseTag) : '') + ' · ' + (item.language || 'ru').toUpperCase();
-
-          var cardEl = $(
-            '<div class="bb5-card selector">' +
-              '<div class="bb5-card__poster">' +
-                (cardThumbUrl ? '<img class="bb5-card__img" loading="lazy" decoding="async" src="' + BB.Utils.escapeHtml(cardThumbUrl) + '" alt=""/>' : '') +
-                '<div class="bb5-card__shade"></div>' +
-                '<div class="bb5-card__play"><svg viewBox="0 0 24 24" fill="currentColor"><polygon points="8 5 19 12 8 19 8 5"/></svg></div>' +
-                (seTag ? '<div class="bb5-card__epnum">' + BB.Utils.escapeHtml(seTag) + '</div>' : '') +
-                '<div class="' + qualityBadgeClass(item.qualityRank) + '">' + BB.Utils.escapeHtml(item.quality === 'Unknown' ? tr('q_unknown') : item.quality) + '</div>' +
-                '<div class="bb5-card__srcbadge">' + BB.Utils.escapeHtml(item.sourceName) + '</div>' +
-              '</div>' +
-              '<div class="bb5-card__body">' +
-                '<div class="bb5-card__title">' + BB.Utils.escapeHtml(cardTitle) + '</div>' +
-                '<div class="bb5-card__sub">' + BB.Utils.escapeHtml(subLine) + '</div>' +
-                '<div class="bb5-card__src">' + BB.Utils.escapeHtml(srcLine) + '</div>' +
-              '</div>' +
-            '</div>'
-          );
-
-          bindTvFocus(cardEl);
-          cardEl.on('hover:enter click', wrapAction(function () {
-            if (root.Lampa && root.Lampa.Noty) {
-              root.Lampa.Noty.show(tr('launching') + ': ' + item.sourceName + ' (' + item.quality + ')');
-            }
-            BB.PlayerManager.play(item, filtered, session.query, function () {}, function (err) {
-              if (root.Lampa && root.Lampa.Noty) {
-                root.Lampa.Noty.show(tr('play_error') + ': ' + (err && err.message || 'unknown'));
-              }
-            });
-          }));
-
-          gridEl.append(cardEl);
-        })(filtered[j]);
+        var qi = qInfo(filtered[j]);
+        if (!groups[qi.key]) { groups[qi.key] = { info: qi, items: [] }; order.push(qi.key); }
+        groups[qi.key].items.push(filtered[j]);
+      }
+      order.sort(function (a, b) { return groups[b].info.order - groups[a].info.order; });
+      for (var g = 0; g < order.length; g++) {
+        var grp = groups[order[g]];
+        if (order.length > 1) gridEl.append($('<div class="bb5-sec"></div>').append($('<span></span>').text(grp.info.sec)).append($('<b></b>').text(String(grp.items.length))));
+        for (var gi = 0; gi < grp.items.length; gi++) gridEl.append(variantRow(grp.items[gi], filtered));
       }
     }
 
-    // ТЗ п.2: the button always starts a real search; the loader with per-source progress stays
-    // until EVERY enabled source has finished (or its budget ended), then the real results are
-    // shown. Retry cancels the old session (its late callbacks are ignored by sessionId) and
-    // starts a completely new one with the cache bypassed.
+
+    // Keep the remote on the same element after part of the screen was redrawn
+    function keepFocus(el) {
+      try {
+        var C = root.Lampa && root.Lampa.Controller;
+        if (!C || typeof C.enabled !== 'function' || C.enabled().name !== 'content') return;
+        C.collectionSet(scroll.render());
+        if (el && root.document.body.contains(el)) C.collectionFocus(el, scroll.render());
+      } catch (e) {}
+    }
+
+    // 2.8.0: new variants while the list is open. The part under the user's focus is not moved:
+    //  - focus deeper in the list -> only the status and the "Новые +N" chip change;
+    //  - focus on the toolbar     -> the list and status are redrawn, the chip keeps focus;
+    //  - focus on the first rows  -> the list is redrawn, focus stays at the same position.
+    function refreshLive() {
+      if (destroyed || !resultsRevealed) return;
+      var f = scroll.render().find('.selector.focus')[0];
+      var inGrid = !!(f && $.contains(gridEl[0], f));
+      var inBar = !!(f && $.contains(barEl[0], f));
+      var gIdx = inGrid ? gridEl.find('.selector').index(f) : -1;
+      if (inGrid && gIdx > 1) {
+        renderStatus();
+        renderBar();
+        keepFocus(f);
+        return;
+      }
+      renderStatus();
+      renderGrid();
+      if (!inBar) renderBar();
+      if (inGrid) {
+        var rows = gridEl.find('.selector');
+        keepFocus(rows[Math.min(gIdx, rows.length - 1)] || null);
+      } else {
+        keepFocus(f);
+      }
+    }
+
+    // ТЗ п.2 / 2.8.0: the button always starts a real search. The list opens by itself as soon as
+    // there is something to show (REVEAL_MIN_ITEMS, or REVEAL_AFTER_MS after the first variant)
+    // and keeps filling up. Retry cancels the old session and starts a new one (cache bypassed).
     function startSearch(forceRefresh) {
       if (session) session.cancel();
+      clearTimeout(revealTimer);
+      revealTimer = null;
       resultsRevealed = false;
       loaderFocusDone = false;
       loaderEl.empty();
+      pageEl.hide();
       sourcesDrawerOpen = false;
+      lastRenderedCount = 0;
+      searchStartedAt = Date.now();
+      searchFinishedAt = 0;
       seriesNav = { level: 'sources', sourceId: null, season: null, episode: null };
       activeFilter = { sourceId: 'all', season: 'all', episode: 'all', quality: 'all', voice: 'all' };
       var curSession = BB.SearchEngine.createSession(card, { forceRefresh: !!forceRefresh });
@@ -11718,6 +11734,29 @@
       activeSessionId = curSession.sessionId;
 
       function isCurrent() { return !destroyed && activeSessionId === curSession.sessionId; }
+
+      function maybeReveal() {
+        if (resultsRevealed || !isCurrent()) return;
+        var n = curSession.getItems().length;
+        if (n >= (BB.REVEAL_MIN_ITEMS || 12)) { revealResults(false); return; }
+        if (n > 0 && !revealTimer) {
+          revealTimer = setTimeout(function () {
+            revealTimer = null;
+            if (isCurrent() && !resultsRevealed) revealResults(false);
+          }, BB.REVEAL_AFTER_MS || 2500);
+        }
+      }
+
+      var liveTimer = null;
+      function onProgress() {
+        if (!isCurrent()) return;
+        if (!resultsRevealed) { renderLoader(); maybeReveal(); return; }
+        if (liveTimer) return;
+        liveTimer = setTimeout(function () {
+          liveTimer = null;
+          if (isCurrent()) refreshLive();
+        }, 1200);
+      }
 
       curSession.bus.on('cache:hit', function () {
         if (!isCurrent()) return;
@@ -11728,44 +11767,26 @@
         if (!isCurrent()) return;
         if (!resultsRevealed) renderLoader();
       });
-      // 2.7.1: new variants appear while the search goes on. When the list is already shown it
-      // is redrawn at most every 1.5 s; rememberFocus/syncController(false) keep the remote focus.
-      var liveTimer = null;
-      function liveRefresh() {
-        if (!isCurrent()) return;
-        if (!resultsRevealed) { renderLoader(); return; }
-        if (liveTimer) return;
-        liveTimer = setTimeout(function () {
-          liveTimer = null;
-          if (!isCurrent() || !resultsRevealed || curSession.isFinished()) return;
-          renderAllVisible();
-          syncController(false);
-        }, 1500);
-      }
-      curSession.bus.on('source:partial', liveRefresh);
-      curSession.bus.on('source:done', function (ev) {
+      curSession.bus.on('source:partial', onProgress);
+      curSession.bus.on('source:done', function () {
         if (!isCurrent()) return;
         if (BB.Diagnostics) BB.Diagnostics.recordSession(curSession);
-        if (resultsRevealed) {
-          if (ev && ev.addedCount) liveRefresh();
-          else { renderStatus(); renderSourcesDrawer(); }
-        } else {
-          renderLoader();
-        }
+        onProgress();
       });
       curSession.bus.on('search:complete', function (ev) {
         if (!isCurrent()) return;
+        searchFinishedAt = Date.now();
+        clearTimeout(liveTimer);
+        liveTimer = null;
         if (BB.Diagnostics) BB.Diagnostics.recordSession(curSession);
         if (!resultsRevealed) revealResults(!!(ev && ev.fromCache));
-        else {
-          renderAllVisible();
-          syncController(false);
-        }
+        else refreshLive();
       });
 
       renderLoader();
       curSession.start();
     }
+
 
     this.create = function () {
       injectStyles();
@@ -11786,8 +11807,12 @@
       }
       root.Lampa.Controller.add('content', {
         toggle: function () {
+          // 2.8.0: other plugins call Controller.toggle('content') at any time (seen live:
+          // source_sort.js does it each time a filter appears, also in our hidden windows).
+          // The element the user is on keeps the focus instead of jumping back to the first one.
+          var cur = scroll.render().find('.selector.focus')[0];
           root.Lampa.Controller.collectionSet(scroll.render());
-          root.Lampa.Controller.collectionFocus(false, scroll.render());
+          root.Lampa.Controller.collectionFocus(cur || false, scroll.render());
         },
         left: function () {
           if (secretCombo.push('left').consumed) return;
@@ -11848,128 +11873,92 @@
     };
   }
 
+  // 2.8.0: short settings window on the BLUE-BUTTON screen: language, sources, network, about.
+  // The source mode cards are gone (every enabled source always searches).
   function openSettingsModal(onClose) {
     if (!root.Lampa || !root.Lampa.Modal || !root.$) return;
     var $ = root.$;
     var wrap = $('<div class="bb5-set-wrap"></div>');
     var connStatusText = tr('conn_idle');
+    function ui(ru, uk) { return BB.I18n.getLang() === 'uk' ? uk : ru; }
+
+    function card(head) {
+      var c = $('<div class="bb5-set-card"><div class="bb5-set-head"></div></div>');
+      c.find('.bb5-set-head').text(head);
+      return c;
+    }
+    function btn(text, primary, onEnter) {
+      var b = $('<div class="bb5-btn selector' + (primary ? ' bb5-btn--primary' : '') + '"></div>').text(text);
+      b.on('hover:enter click', onEnter);
+      return b;
+    }
+    function row(k, v, cls) {
+      var r = $('<div class="bb5-set-row"><span></span><span class="bb5-set-val"></span></div>');
+      r.find('span').first().text(k);
+      r.find('.bb5-set-val').text(v);
+      if (cls) r.find('.bb5-set-val').addClass(cls);
+      return r;
+    }
+    function goto(fn) { return function () { root.Lampa.Modal.close(); fn(); }; }
 
     function redraw() {
       wrap.empty();
       var curLang = BB.I18n.getLang();
+      var adapters = BB.SourceManager.list();
+      var on = 0, installed = 0;
+      for (var i = 0; i < adapters.length; i++) {
+        if (!BB.SourceManager.isEnabled(adapters[i].id)) continue;
+        on++;
+        if (adapters[i].origin === 'installed') installed++;
+      }
+
+      var lang = card(tr('sec_lang'));
+      lang.append($('<div class="bb5-bar" style="margin:0"></div>')
+        .append(btn('Русский', curLang === 'ru', function () { BB.I18n.setLang('ru'); refresh(); }))
+        .append(btn('Українська', curLang === 'uk', function () { BB.I18n.setLang('uk'); refresh(); })));
+      wrap.append(lang);
+
+      var src = card(ui('Источники', 'Джерела'));
+      src.append(row(ui('Включено', 'Увімкнено'), on + ' / ' + adapters.length));
+      src.append(row(ui('Из ваших плагинов Lampa', 'З ваших плагінів Lampa'), String(installed)));
+      src.append($('<div class="bb5-bar" style="margin:.7em 0 0"></div>')
+        .append(btn(ui('Включить / выключить', 'Увімкнути / вимкнути'), true, goto(function () { openSourcesToggleModal(); })))
+        .append(btn(ui('Ваши плагины Lampa', 'Ваші плагіни Lampa'), false, goto(function () { openPluginsModal(); })))
+        .append(btn(ui('Добавить свой', 'Додати свій'), false, goto(function () { openAddManualSourceModal(); }))));
+      src.append($('<div class="bb5-set-note"></div>').text(ui(
+        'Поиск всегда идёт по всем включённым источникам сразу: встроенным и вашим плагинам Lampa.',
+        'Пошук завжди йде всіма увімкненими джерелами одразу: вбудованими та вашими плагінами Lampa.')));
+      wrap.append(src);
+
       var proxyMode = BB.Storage.get('proxy_mode', BB.DEFAULTS.proxyMode);
       var proxyUrl = BB.Utils.trim(BB.Storage.get('cors_proxy', ''));
-      var fxToken = BB.Utils.trim(BB.Storage.get('fx_token', ''));
-      var adapters = BB.SourceManager.list();
-      var enabledNames = [];
-      for (var i = 0; i < adapters.length; i++) {
-        if (BB.SourceManager.isEnabled(adapters[i].id)) enabledNames.push(adapters[i].name);
-      }
-
-      // 1. Language Card
-      var langCard = $(
-        '<div class="bb5-set-card">' +
-          '<div class="bb5-set-head">' + BB.Utils.escapeHtml(tr('sec_lang')) + '</div>' +
-          '<div class="bb5-bar" style="margin:0;"></div>' +
-        '</div>'
-      );
-      var langBar = langCard.find('.bb5-bar');
-      var btnRu = $('<div class="bb5-btn selector' + (curLang === 'ru' ? ' bb5-btn--primary' : '') + '">Русский</div>');
-      btnRu.on('hover:enter click', function () { BB.I18n.setLang('ru'); refresh(); });
-      var btnUk = $('<div class="bb5-btn selector' + (curLang === 'uk' ? ' bb5-btn--primary' : '') + '">Українська</div>');
-      btnUk.on('hover:enter click', function () { BB.I18n.setLang('uk'); refresh(); });
-      langBar.append(btnRu).append(btnUk);
-      wrap.append(langCard);
-
-      // 1b. Hybrid Source Management Card (3 modes + Catalog + Add Manual Source)
-      var curMode = BB.SourceManager.getSourceMode ? BB.SourceManager.getSourceMode() : "hybrid";
-      var modeCard = $(
-        "<div class=\"bb5-set-card\">" +
-          "<div class=\"bb5-set-head\">" + BB.Utils.escapeHtml(tr("sec_source_mgmt")) + "</div>" +
-          "<div class=\"bb5-bar\" style=\"margin:0 0 8px;\"></div>" +
-          "<div class=\"bb5-bar bb5-src-actions\" style=\"margin:0;\"></div>" +
-        "</div>"
-      );
-      var mBar = modeCard.find(".bb5-bar").first();
-      var modes = [
-        { id: "installed", label: tr("mode_installed") },
-        { id: "builtin",   label: tr("mode_builtin") },
-        { id: "hybrid",    label: tr("mode_hybrid") }
-      ];
-      for (var mi = 0; mi < modes.length; mi++) {
-        (function (mObj) {
-          var bm = $("<div class=\"bb5-btn selector" + (curMode === mObj.id ? " bb5-btn--primary" : "") + "\"></div>").text(mObj.label);
-          bm.on("hover:enter click", function () {
-            if (BB.SourceManager.setSourceMode) BB.SourceManager.setSourceMode(mObj.id);
-            refresh();
+      var net = card(tr('sec_network'));
+      net.append(row(tr('proxy_mode_label'), proxyMode === 'custom' ? (proxyUrl || tr('proxy_not_set')) : tr('proxy_off')));
+      net.append(row(ui('Проверка', 'Перевірка'), connStatusText, 'bb5-conn-status'));
+      net.append($('<div class="bb5-bar" style="margin:.7em 0 0"></div>')
+        .append(btn(tr('btn_test_conn'), true, function () {
+          connStatusText = tr('conn_testing');
+          net.find('.bb5-conn-status').text(connStatusText);
+          testNetworkConnection(function (res) {
+            connStatusText = res.status;
+            net.find('.bb5-conn-status').text(connStatusText);
           });
-          mBar.append(bm);
-        })(modes[mi]);
-      }
-      var actBar = modeCard.find(".bb5-src-actions");
-      var btnOpenCatalog = $("<div class=\"bb5-btn selector\"></div>").text(tr("installed_catalog_title"));
-      btnOpenCatalog.on("hover:enter click", function () {
-        root.Lampa.Modal.close();
-        openPluginsModal();
-      });
-      var btnAddManual = $("<div class=\"bb5-btn bb5-btn--primary selector\"></div>").text(tr("btn_add_source"));
-      btnAddManual.on("hover:enter click", function () {
-        root.Lampa.Modal.close();
-        openAddManualSourceModal();
-      });
-      var btnBuiltinList = $("<div class=\"bb5-btn selector\"></div>").text(tr("builtin_catalog_title"));
-      btnBuiltinList.on("hover:enter click", function () {
-        root.Lampa.Modal.close();
-        openSourcesToggleModal();
-      });
-      actBar.append(btnOpenCatalog).append(btnAddManual).append(btnBuiltinList);
-      wrap.append(modeCard);
+        }))
+        .append(btn(proxyMode === 'custom' ? ui('Выключить прокси', 'Вимкнути проксі') : ui('Включить прокси', 'Увімкнути проксі'), false, function () {
+          BB.Storage.set('proxy_mode', proxyMode === 'custom' ? 'off' : 'custom');
+          refresh();
+        })));
+      wrap.append(net);
 
-      // 2. Network & Proxy Card (masked token, real connection probe)
-      var netCard = $(
-        '<div class="bb5-set-card">' +
-          '<div class="bb5-set-head">' + BB.Utils.escapeHtml(tr('sec_network')) + '</div>' +
-          '<div class="bb5-set-row"><span>' + BB.Utils.escapeHtml(tr('proxy_mode_label')) + '</span><span class="bb5-set-val">' + BB.Utils.escapeHtml(proxyMode === 'custom' ? tr('proxy_custom') : tr('proxy_off')) + '</span></div>' +
-          '<div class="bb5-set-row"><span>' + BB.Utils.escapeHtml(tr('proxy_url_label')) + '</span><span class="bb5-set-val">' + BB.Utils.escapeHtml(proxyUrl || tr('proxy_not_set')) + '</span></div>' +
-          '<div class="bb5-set-row"><span>' + BB.Utils.escapeHtml(tr('token_label')) + '</span><span class="bb5-set-val">' + BB.Utils.escapeHtml(BB.I18n.maskToken(fxToken)) + '</span></div>' +
-          '<div class="bb5-set-row"><span>' + BB.Utils.escapeHtml(tr('info_status')) + '</span><span class="bb5-set-val bb5-conn-status">' + BB.Utils.escapeHtml(connStatusText) + '</span></div>' +
-          '<div class="bb5-bar" style="margin:8px 0 0;"></div>' +
-        '</div>'
-      );
-      var netBar = netCard.find('.bb5-bar');
-      var btnToggleProxy = $('<div class="bb5-btn selector"></div>').text(proxyMode === 'custom' ? tr('proxy_off') : tr('proxy_custom'));
-      btnToggleProxy.on('hover:enter click', function () {
-        BB.Storage.set('proxy_mode', proxyMode === 'custom' ? 'off' : 'custom');
-        refresh();
-      });
-      var btnProbe = $('<div class="bb5-btn bb5-btn--primary selector"></div>').text(tr('btn_test_conn'));
-      btnProbe.on('hover:enter click', function () {
-        connStatusText = tr('conn_testing');
-        netCard.find('.bb5-conn-status').text(connStatusText);
-        testNetworkConnection(function (res) {
-          connStatusText = res.status;
-          netCard.find('.bb5-conn-status').text(connStatusText);
-        });
-      });
-      netBar.append(btnToggleProxy).append(btnProbe);
-      wrap.append(netCard);
-
-      // 3. Information Card
-      var infoCard = $(
-        '<div class="bb5-set-card">' +
-          '<div class="bb5-set-head">' + BB.Utils.escapeHtml(tr('sec_info')) + '</div>' +
-          '<div class="bb5-set-row"><span>' + BB.Utils.escapeHtml(tr('info_version')) + '</span><span class="bb5-set-val">' + BB.Utils.escapeHtml(BB.RELEASE_LABEL) + '</span></div>' +
-          '<div class="bb5-set-row"><span>' + BB.Utils.escapeHtml(tr('info_adapters')) + '</span><span class="bb5-set-val">' + enabledNames.length + ' / ' + adapters.length + '</span></div>' +
-          '<div style="margin-top:6px;font-size:.82em;opacity:.8;line-height:1.4;">' + BB.Utils.escapeHtml(enabledNames.join(', ')) + '</div>' +
-          '<div style="margin-top:8px;font-size:.84em;color:#93c5fd;">' + BB.Utils.escapeHtml(tr('info_about')) + '</div>' +
-        '</div>'
-      );
-      wrap.append(infoCard);
+      var about = card(tr('sec_info'));
+      about.append(row(tr('info_version'), 'BLUE-BUTTON NEXT ' + BB.VERSION));
+      about.append($('<div class="bb5-set-note"></div>').text(ui(
+        'Токены, личные серверы и прочие параметры — в настройках Lampa → BLUE-BUTTON NEXT.',
+        'Токени, особисті сервери та інші параметри — у налаштуваннях Lampa → BLUE-BUTTON NEXT.')));
+      wrap.append(about);
     }
 
-    // 2.5.0: after a redraw the new .selector elements must be re-registered in Lampa.Modal
-    // (Modal.update rebinds hover:focus scrolling and the controller collection). 2.4.0 just
-    // replaced the HTML, so after e.g. switching language the remote could not reach anything.
+    // after a redraw the new .selector elements must be re-registered in Lampa.Modal
     function refresh() {
       redraw();
       if (root.Lampa.Modal && typeof root.Lampa.Modal.update === 'function') root.Lampa.Modal.update(wrap);
@@ -11983,7 +11972,7 @@
     root.Lampa.Modal.open({
       title: tr('settings_title'),
       html: wrap,
-      size: 'large',
+      size: 'medium',
       onBack: function () {
         root.Lampa.Modal.close();
         if (root.Lampa.Controller) root.Lampa.Controller.toggle('content');
@@ -11991,6 +11980,7 @@
       }
     });
   }
+
 
   function openAddManualSourceModal() {
     if (!root.Lampa || !root.Lampa.Modal || !root.$ || !BB.ManualSources) return;
@@ -12093,12 +12083,12 @@
     var wrap = $("<div class=\"bb5-set-wrap\"></div>");
 
     // Top Mode Switcher + 5 Scanner Action Buttons + Live Scanner Summary Report
-    var curMode = BB.SourceManager.getSourceMode ? BB.SourceManager.getSourceMode() : "hybrid";
+
     var rep = BB.PluginDiscovery.getSummaryReport ? BB.PluginDiscovery.getSummaryReport() : null;
     var topCard = $(
       "<div class=\"bb5-set-card\">" +
         "<div class=\"bb5-set-head\">" + BB.Utils.escapeHtml(tr("sec_source_mgmt")) + "</div>" +
-        "<div class=\"bb5-bar bb5-modes-bar\" style=\"margin:0 0 8px;\"></div>" +
+
         "<div class=\"bb5-bar bb5-scan-bar\" style=\"margin:0 0 8px;\"></div>" +
         (rep ? (
           "<div class=\"bb5-set-row\"><span>Всего плагинов / Онлайн-видео</span><span class=\"bb5-set-val\">" + rep.totalDetected + " / " + rep.onlineVideoCount + "</span></div>" +
@@ -12107,23 +12097,7 @@
         ) : "") +
       "</div>"
     );
-    var mBar = topCard.find(".bb5-modes-bar");
-    var mDefs = [
-      { id: "installed", label: tr("mode_installed") },
-      { id: "builtin",   label: tr("mode_builtin") },
-      { id: "hybrid",    label: tr("mode_all_avail") }
-    ];
-    for (var mi = 0; mi < mDefs.length; mi++) {
-      (function (md) {
-        var b = $("<div class=\"bb5-btn selector" + (curMode === md.id ? " bb5-btn--primary" : "") + "\"></div>").text(md.label);
-        b.on("hover:enter click", function () {
-          BB.SourceManager.setSourceMode(md.id);
-          root.Lampa.Modal.close();
-          openPluginsModal();
-        });
-        mBar.append(b);
-      })(mDefs[mi]);
-    }
+    // 2.8.0: no source mode switch any more — every enabled source always searches
     var sBar = topCard.find(".bb5-scan-bar");
     var bScan = $("<div class=\"bb5-btn bb5-btn--primary selector\"></div>").text(tr("btn_rescan_plugins"));
     bScan.on("hover:enter click", function () {
@@ -12275,33 +12249,65 @@
     });
   }
 
+  // 2.8.0: sources grouped as the user sees them; readable names instead of protocol ids
   function openSourcesToggleModal(onClose) {
     if (!root.Lampa || !root.Lampa.Modal || !root.$) return;
     var $ = root.$;
+    function ui(ru, uk) { return BB.I18n.getLang() === 'uk' ? uk : ru; }
     var wrap = $('<div class="bb5-set-wrap"></div>');
     var adapters = BB.SourceManager.list();
-
+    var groups = [
+      { key: 'installed', title: ui('Ваши плагины Lampa', 'Ваші плагіни Lampa'), items: [] },
+      { key: 'builtin', title: ui('Встроенные источники', 'Вбудовані джерела'), items: [] },
+      { key: 'manual', title: ui('Добавленные вами', 'Додані вами'), items: [] }
+    ];
     for (var i = 0; i < adapters.length; i++) {
-      (function (ad) {
-        var enabled = BB.SourceManager.isEnabled(ad.id);
-        var row = $(
-          '<div class="bb5-var-row selector">' +
-            '<div class="bb5-var-row__main">' +
-              '<div class="bb5-var-row__top">' + BB.Utils.escapeHtml(ad.name) + '</div>' +
-              '<div class="bb5-var-row__sub">' + BB.Utils.escapeHtml(ad.protocol + (ad.authNote ? ' · ' + ad.authNote : '')) + '</div>' +
-            '</div>' +
-            '<span class="bb5-btn ' + (enabled ? 'bb5-btn--primary' : '') + ' bb5-toggle-state">' + (enabled ? tr('state_on') : tr('state_off')) + '</span>' +
-          '</div>'
-        );
-        row.on('hover:enter click', function () {
-          var next = !BB.SourceManager.isEnabled(ad.id);
-          BB.SourceManager.setEnabled(ad.id, next);
+      var o = adapters[i].origin === 'installed' ? 0 : (adapters[i].origin === 'manual' ? 2 : 1);
+      groups[o].items.push(adapters[i]);
+    }
+
+    // one plugin can be here twice: its server (asked directly) and the plugin itself (hidden window)
+    function niceName(ad) {
+      var n = String(ad.name || ad.id).replace(/\s*\((?:плагин|установлен)\)\s*$/i, '').trim();
+      if (ad.origin === 'installed' && ad.protocol !== 'plugin_harvest') n += ' — ' + ui('сервер', 'сервер');
+      return n;
+    }
+    function subText(ad) {
+      if (ad.protocol === 'plugin_harvest') return ui('Ищет сам плагин, результаты — в общем списке', 'Шукає сам плагін, результати — у спільному списку');
+      if (ad.origin === 'installed') return ui('Сервер вашего плагина', 'Сервер вашого плагіна');
+      if (ad.authRequired) return ad.authNote || ui('Нужен личный токен (настройки Lampa)', 'Потрібен особистий токен (налаштування Lampa)');
+      return ad.authNote || '';
+    }
+
+    for (var g = 0; g < groups.length; g++) {
+      if (!groups[g].items.length) continue;
+      var cardEl = $('<div class="bb5-set-card"><div class="bb5-set-head"></div><div class="bb5-var-list"></div></div>');
+      cardEl.find('.bb5-set-head').text(groups[g].title);
+      var listEl = cardEl.find('.bb5-var-list');
+      for (var k = 0; k < groups[g].items.length; k++) {
+        (function (ad) {
+          var enabled = BB.SourceManager.isEnabled(ad.id);
+          var row = $(
+            '<div class="bb5-var-row selector">' +
+              '<div class="bb5-var-row__main"><div class="bb5-var-row__top"></div><div class="bb5-var-row__sub"></div></div>' +
+              '<span class="bb5-btn bb5-toggle-state"></span>' +
+            '</div>'
+          );
+          row.find('.bb5-var-row__top').text(niceName(ad));
+          var sub = subText(ad);
+          if (sub) row.find('.bb5-var-row__sub').text(sub); else row.find('.bb5-var-row__sub').remove();
           var badge = row.find('.bb5-toggle-state');
-          badge.text(next ? tr('state_on') : tr('state_off'));
-          badge.toggleClass('bb5-btn--primary', next);
-        });
-        wrap.append(row);
-      })(adapters[i]);
+          function paint(on) { badge.text(on ? tr('state_on') : tr('state_off')).toggleClass('bb5-btn--primary', on); }
+          paint(enabled);
+          row.on('hover:enter click', function () {
+            var next = !BB.SourceManager.isEnabled(ad.id);
+            BB.SourceManager.setEnabled(ad.id, next);
+            paint(next);
+          });
+          listEl.append(row);
+        })(groups[g].items[k]);
+      }
+      wrap.append(cardEl);
     }
 
     root.Lampa.Modal.open({
@@ -12316,147 +12322,82 @@
     });
   }
 
+  // 2.8.0: Lampa settings -> BLUE-BUTTON NEXT, split into sections. Removed: the source mode
+  // (always all sources), two technical switches (kept on by default), the duplicate button.
   function registerSettings() {
     if (!root.Lampa || !root.Lampa.SettingsApi) return;
     var api = root.Lampa.SettingsApi;
     var compId = BB.PLUGIN_ID + '_settings';
+    var P = BB.STORAGE_PREFIX;
+    function ui(ru, uk) { return BB.I18n.getLang() === 'uk' ? uk : ru; }
+    function title(text) { api.addParam({ component: compId, param: { name: P + 'ttl_' + String(Math.random()).slice(2, 8), type: 'title' }, field: { name: text } }); }
+    // placeholder: without it Lampa shows "undefined" in an empty field (seen live 2026-11-30)
+    function input(name, label, desc) { api.addParam({ component: compId, param: { name: P + name, type: 'input', values: '', default: '', placeholder: ui('не задано', 'не задано') }, field: { name: label, description: desc } }); }
 
     api.addComponent({
       component: compId,
-      name: BB.RELEASE_LABEL,
+      name: 'BLUE-BUTTON NEXT',
       icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polygon points="10 8 16 12 10 16 10 8" fill="currentColor"/></svg>'
     });
 
+    title(ui('Основное', 'Основне'));
     api.addParam({
       component: compId,
-      param: {
-        name: BB.STORAGE_PREFIX + "source_mode",
-        type: "select",
-        values: { hybrid: tr("mode_hybrid"), installed: tr("mode_installed"), builtin: tr("mode_builtin") },
-        default: "hybrid"
-      },
-      field: { name: tr("sec_source_mgmt"), description: "Гибридный / Установленные плагины / Встроенные" }
+      param: { name: P + 'ui_lang', type: 'select', values: { ru: 'Русский', uk: 'Українська' }, default: 'ru' },
+      field: { name: tr('sec_lang'), description: ui('Язык экрана BLUE-BUTTON', 'Мова екрана BLUE-BUTTON') }
     });
-
     api.addParam({
       component: compId,
-      param: { name: BB.STORAGE_PREFIX + "ui_lang", type: "select", values: { ru: "Русский", uk: "Українська" }, default: "ru" },
-      field: { name: tr("sec_lang"), description: "Русский / Українська" }
+      param: { name: P + 'lang_pref', type: 'select', values: { 'uk,ru,en': 'Українська → Русский → EN', 'ru,uk,en': 'Русский → Українська → EN', 'en,uk,ru': 'English → UK → RU' }, default: 'uk,ru,en' },
+      field: { name: ui('Какую озвучку показывать первой', 'Яке озвучення показувати першим'), description: ui('Порядок в списке вариантов', 'Порядок у списку варіантів') }
     });
 
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'lang_pref', type: 'select', values: { 'uk,ru,en': 'Українська → Русский → EN', 'ru,uk,en': 'Русский → Українська → EN', 'en,uk,ru': 'English → UK → RU' }, default: 'uk,ru,en' },
-      field: { name: 'Приоритет озвучки / Пріоритет озвучення', description: 'Порядок сортировки потоков по языку' }
-    });
-
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'proxy_mode', type: 'select', values: { off: tr('proxy_off'), custom: tr('proxy_custom') }, default: 'off' },
-      field: { name: tr('proxy_mode_label'), description: tr('sec_network') }
-    });
-
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'cors_proxy', type: 'input', values: '', default: '' },
-      field: { name: tr('proxy_url_label'), description: 'HTTPS URL' }
-    });
-
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'fx_token', type: 'input', values: '', default: '' },
-      field: { name: tr('token_label'), description: 'Хранится локально, скрыт в интерфейсе и логах' }
-    });
-
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'z01_prem_key', type: 'input', values: '', default: '' },
-      field: { name: 'Личный ключ Z01 (X-Zprem-Key)', description: 'Опционально' }
-    });
-
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'search_cache_on', type: 'trigger', default: false },
-      field: { name: 'Кэш поиска (20 мин)', description: 'Выключен по умолчанию: синяя кнопка всегда запускает новый полный поиск. Если включить — повторное открытие покажет сохранённый результат (Повторить всё равно ищет заново).' }
-    });
-
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'installed_auto', type: 'trigger', default: true },
-      field: { name: 'Использовать установленные онлайн-плагины', description: 'Автоматически находить онлайн-плагины Lampa (Lampac-серверы, FX, UAKino, Online_Mod) и искать через их серверы. Скрипты не выполняются, только анализируются.' }
-    });
-
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'installed_use_ids', type: 'trigger', default: true },
-      field: { name: 'Передавать uid/токен установленного плагина его серверу', description: 'Нужно серверам, работающим только по регистрации (GPBX, Luma Vision, Skaz...). Данные уходят только на сервер того же плагина.' }
-    });
-
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'installed_use_proxy', type: 'trigger', default: true },
-      field: { name: 'Прокси установленного UAKino/UAFresh для украинских сайтов', description: 'В Lampa Desktop и браузере сайты UASerials, UAFlix, Eneyida и др. блокируются CORS; если установлен плагин UAKino (ofresh), запросы идут через его прокси. На Android не используется.' }
-    });
-
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'harvest_on', type: 'trigger', default: true },
-      field: { name: 'Собирать результаты установленных видео-плагинов', description: 'Онлайн Мод, Cinema, ZORIO и другие ваши плагины ищут в скрытом окне, их варианты попадают в общий список. Воспроизводит сам плагин. Поиск может идти дольше (до 40 с).' }
-    });
-
-    // 2.4.0 told users to "enter the token in settings" for Showwwy / L-VID but had no such field
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'showy_token', type: 'input', values: '', default: '' },
-      field: { name: 'Showwwy: личный токен', description: 'Токен @showybot. Хранится локально.' }
-    });
-
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'lvid_token', type: 'input', values: '', default: '' },
-      field: { name: 'L-VID: личный токен', description: 'Токен @go_lampa_testbot. Хранится локально.' }
-    });
-
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'gpbx_uid', type: 'input', values: '', default: '' },
-      field: { name: 'GPBX: ваш uid', description: 'uid, зарегистрированный владельцем gpbx.me. Без него источник GPBX не работает.' }
-    });
-
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'gpbx_email', type: 'input', values: '', default: '' },
-      field: { name: 'GPBX: e-mail аккаунта', description: 'Опционально (account_email)' }
-    });
-
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'luma_token', type: 'input', values: '', default: '' },
-      field: { name: 'Luma Vision: токен устройства', description: 'Токен, выданный плагином Luma Vision (lumavision.online/p). Хранится локально.' }
-    });
-
-    api.addParam({
-      component: compId,
-      param: { name: BB.STORAGE_PREFIX + 'custom_bwa_host', type: 'input', values: '', default: '' },
-      field: { name: 'Свой Lampac/BWA сервер (URL)', description: 'Например https://my-lampac.example — для источника «BWA / Свой Lampac-сервер»' }
-    });
-
+    title(ui('Источники', 'Джерела'));
     api.addParam({
       component: compId,
       param: { type: 'button' },
-      field: { name: tr('btn_settings'), description: tr('sec_network') + ' • ' + tr('sec_info') },
-      onChange: function () { openSettingsModal(); }
-    });
-
-    api.addParam({
-      component: compId,
-      param: { type: 'button' },
-      field: { name: tr('sources_title'), description: 'Включение и отключение источников' },
+      field: { name: ui('Включить / выключить источники', 'Увімкнути / вимкнути джерела'), description: ui('Поиск всегда идёт по всем включённым сразу', 'Пошук завжди йде всіма увімкненими одразу') },
       onChange: function () { openSourcesToggleModal(); }
     });
+    api.addParam({
+      component: compId,
+      param: { name: P + 'harvest_on', type: 'trigger', default: true },
+      field: { name: ui('Искать и в ваших плагинах Lampa', 'Шукати й у ваших плагінах Lampa'), description: ui('Онлайн Мод, FilmUA, Cinema, UAFresh и др. — их варианты попадают в общий список', 'Онлайн Мод, FilmUA, Cinema, UAFresh та ін. — їхні варіанти потрапляють у спільний список') }
+    });
+    api.addParam({
+      component: compId,
+      param: { name: P + 'installed_auto', type: 'trigger', default: true },
+      field: { name: ui('Подключать серверы ваших плагинов', 'Підключати сервери ваших плагінів'), description: ui('Lampac, FX, UAKino — без запуска самих плагинов', 'Lampac, FX, UAKino — без запуску самих плагінів') }
+    });
 
-    // Diagnostics is hidden from normal UI and opened via the secret TV-remote combination.
+    title(ui('Сеть', 'Мережа'));
+    api.addParam({
+      component: compId,
+      param: { name: P + 'proxy_mode', type: 'select', values: { off: tr('proxy_off'), custom: tr('proxy_custom') }, default: 'off' },
+      field: { name: tr('proxy_mode_label'), description: ui('Нужен, только если источники не открываются', 'Потрібен, лише якщо джерела не відкриваються') }
+    });
+    input('cors_proxy', tr('proxy_url_label'), 'https://…');
+
+    title(ui('Личные токены и серверы — по желанию', 'Особисті токени та сервери — за бажанням'));
+    input('fx_token', 'Filmix (FX): ' + ui('токен', 'токен'), ui('Хранится только на этом устройстве', 'Зберігається лише на цьому пристрої'));
+    input('z01_prem_key', 'Z01: ' + ui('личный ключ', 'особистий ключ'), 'X-Zprem-Key');
+    input('showy_token', 'Showwwy: ' + ui('токен', 'токен'), '@showybot');
+    input('lvid_token', 'L-VID: ' + ui('токен', 'токен'), '@go_lampa_testbot');
+    input('gpbx_uid', 'GPBX: uid', ui('Без него GPBX не работает', 'Без нього GPBX не працює'));
+    input('gpbx_email', 'GPBX: e-mail', ui('Необязательно', 'Необов\'язково'));
+    input('luma_token', 'Luma Vision: ' + ui('токен устройства', 'токен пристрою'), 'lumavision.online/p');
+    input('custom_bwa_host', ui('Свой Lampac / BWA сервер', 'Свій Lampac / BWA сервер'), 'https://my-lampac.example');
+
+    title(ui('Дополнительно', 'Додатково'));
+    api.addParam({
+      component: compId,
+      param: { name: P + 'search_cache_on', type: 'trigger', default: false },
+      field: { name: ui('Запоминать результаты на 20 минут', 'Запам\'ятовувати результати на 20 хвилин'), description: ui('Повторное открытие покажет прошлый список сразу. «Повторить» всё равно ищет заново.', 'Повторне відкриття покаже минулий список одразу. «Повторити» все одно шукає заново.') }
+    });
+
+    // Diagnostics stays hidden: the TV-remote combination on the BLUE-BUTTON screen opens it.
   }
+
 
   var cardButtonHooked = false;
   function attachCardButton() {

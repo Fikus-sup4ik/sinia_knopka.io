@@ -1,0 +1,265 @@
+// Unit tests for BLUE-BUTTON NEXT 2.7.1 (Node, no browser). Fake Lampa objects reproduce the facts
+// seen live in Lampa Desktop 1.8.0 on 2026-11-29 (see the header of src_harvest_2_7_1.js).
+// usage: node tests/test_harvest.js [bundle.js]
+var path = require('path');
+var fs = require('fs');
+var bundle = path.resolve(process.argv[2] || path.join(__dirname, '..', 'blue_button_next_2_4_0_full_2.js'));
+
+// ---- minimal browser-ish globals ------------------------------------------------------------
+var ls = {};
+global.localStorage = {
+  getItem: function (k) { return Object.prototype.hasOwnProperty.call(ls, k) ? ls[k] : null; },
+  setItem: function (k, v) { ls[k] = String(v); },
+  removeItem: function (k) { delete ls[k]; },
+  key: function (i) { return Object.keys(ls)[i]; },
+  get length() { return Object.keys(ls).length; }
+};
+function lsGet(name, def) {
+  var v = global.localStorage.getItem(name);
+  if (v === null) return def;
+  try { return JSON.parse(v); } catch (e) { return v; }
+}
+var calls = { blacklistToggled: 0, notyShown: [] };
+function OnlineModComp() {}
+function UakinoComp() {}
+function LampacComp() { this.requestParams = 1; this.getChoice = 1; var x = 'active_balanser'; return x && this; }
+var components = { online_mod: OnlineModComp, uakino_online: UakinoComp, lampackinohub: LampacComp, cinema_online: LampacComp };
+global.Lampa = {
+  Manifest: { plugins: [
+    { type: 'video', name: 'Lumio Онлайн', component: 'nexusonline', onContextLauch: function () {} },
+    { type: 'video', name: 'IPTV', component: 'iptv' },
+    { type: 'video', name: 'КиноБаза', component: 'kinobaza' },
+    { type: 'video', name: 'Онлайн Мод - 25.10.2026', component: 'online_mod', onContextLauch: function () {} },
+    { type: 'video', name: 'Онлайн Мод - 25.10.2026', component: 'online_mod', onContextLauch: function () {} },
+    { type: 'video', name: 'blacklist_add', component: 'content_hiding_context', onContextLauch: function () { calls.blacklistToggled++; } },
+    { type: 'video', name: 'ZORIO', component: 'zorio' },
+    { type: 'video', name: 'FilmUA', component: 'lampackinohub', onContextLauch: function () {} },
+    { type: 'video', name: 'Cinema', component: 'cinema_online', onContextLauch: function () {} },
+    { type: 'video', name: 'Ghost', component: 'not_registered', onContextLauch: function () {} },
+    { type: 'video', name: 'Спорт', component: 'cub_sport', onContextLauch: function () {} }
+  ] },
+  Component: { get: function (n) { return components[n]; }, add: function () {} },
+  Storage: {
+    get: function (n, d) { return lsGet(n, d); },
+    set: function (n, v) { global.localStorage.setItem(n, typeof v === 'object' ? JSON.stringify(v) : v); },
+    cache: function (n, max, empty) { return lsGet(n, empty); },
+    field: function (n) { return lsGet(n); }
+  },
+  Noty: { show: function (m) { calls.notyShown.push(m); } },
+  Activity: { active: function () { return { component: 'full' }; }, push: function () {}, replace: function () {} },
+  Controller: { enabled: function () { return { name: 'content' }; } }
+};
+
+require(bundle);
+var BB = global.BB8;
+var H = BB.PluginHarvest;
+
+// ---- tiny runner --------------------------------------------------------------------------
+var passed = 0, failed = 0;
+function test(name, fn) {
+  try { fn(); passed++; console.log('  ok   ' + name); }
+  catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + (e && e.message)); }
+}
+function eq(a, b, msg) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error((msg || '') + ' expected ' + JSON.stringify(b) + ' got ' + JSON.stringify(a)); }
+function ok(v, msg) { if (!v) throw new Error(msg || 'expected truthy'); }
+
+console.log('BLUE-BUTTON NEXT ' + BB.VERSION + ' — harvest tests');
+
+test('version is 2.8.0', function () { eq(BB.VERSION, '2.8.0'); });
+
+test('plugin list: only real sources, Online Mod once, UAFresh button plugin added', function () {
+  var list = H.listVideoPlugins();
+  eq(list.map(function (p) { return p.entry.component; }), ['online_mod', 'lampackinohub', 'cinema_online', 'uakino_online']);
+  eq(list[3].kind, 'button');
+  eq(list[0].name, 'Онлайн Мод');
+});
+
+test('blacklist_add is never called (its onContextLauch toggles the card blacklist)', function () {
+  H.listVideoPlugins();
+  eq(calls.blacklistToggled, 0);
+  var skipped = H.report().skipped.join('\n');
+  ok(/blacklist_add: не источник: скрывает карточки/.test(skipped), skipped);
+  ok(/Lumio Онлайн: выключен владельцем/.test(skipped), 'lumio reason');
+  ok(/ZORIO: нет поиска по карточке/.test(skipped), 'zorio reason');
+  ok(/Ghost: компонент not_registered не зарегистрирован/.test(skipped), 'ghost reason');
+});
+
+test('UAFresh params are exactly what its own card button pushes', function () {
+  var p = H.listVideoPlugins()[3].buildParams({ id: 1 });
+  eq(p, { url: '', title: 'UAFresh', component: 'uakino_online', movie: { id: 1 }, page: 1 });
+});
+
+test('Lampac family detected by constructor source', function () {
+  ok(H._isLampacCtor(LampacComp), 'lampac');
+  ok(!H._isLampacCtor(OnlineModComp), 'online mod is not lampac');
+});
+
+test('quality: the best of "360p ~ 1080p" is 1080p, 4K -> 2160p', function () {
+  eq(H._maxQuality('360p ~ 1080p / id: 7436035054263'), '1080p');
+  eq(H._maxQuality('Начало (2010) 4К'), '');          // Cyrillic К is not the Latin 4k tag
+  eq(H._maxQuality('Фильм. 4K'), '2160p');
+});
+
+test('voice cleanup removes "Просмотрено …" timeline text and ids', function () {
+  eq(H._cleanVoice('Многоголосый / Просмотрено - 0 с. из 0 с. / 0%'), 'Многоголосый');
+  eq(H._cleanVoice('id: 7555473955348'), '');
+  eq(H._cleanVoice('Дубляж / 4.5 ГБ'), 'Дубляж');
+});
+
+var q = { isSerial: false, title: 'Начало', originalTitle: 'Inception', year: '2010', titleVariants: ['Начало', 'Inception'] };
+test('folder score: the right film folder wins, series folders are ignored for a film', function () {
+  ok(H._folderScore({ title: 'Начало', qText: '2010 / Inception', info: '' }, q) >= 60, 'film folder');
+  eq(H._folderScore({ title: 'Начало', qText: '2018 / Origin / Сезонов: 1 / Эпизодов: 10', info: '' }, q), 0);
+  eq(H._folderScore({ title: 'Начало', qText: '1970', info: '' }, q), 0);
+});
+
+function win(extra) {
+  var w = { id: 1, params: { component: 'lampackinohub' }, sort: [{ source: 'filmix', title: 'Filmix - 480p', selected: true }], filterItems: null };
+  for (var k in extra) w[k] = extra[k];
+  return w;
+}
+var plugin = { id: 'harv_lampackinohub', name: 'FilmUA' };
+
+test('Lampac film row: title is the voice even with "4K" inside; label from the real balancer', function () {
+  var it = H._parseRow({ el: {}, json: null, title: 'Дубляж [Rus, 4K, SDR]', qText: '480p', info: '15 Июля 2010●Дубляж [Rus, 4K, SDR]', prestige: true, epNum: 0 }, win({}), plugin, q);
+  eq(it.voice, 'Дубляж [Rus, 4K, SDR]');
+  eq(it.quality, '480p');
+  eq(it.sourceName, 'FilmUA [Filmix]');
+  eq(it.resolveType, 'plugin_harvest');
+  ok(!it.url, 'no url: played by the plugin itself');
+});
+
+test('row with the film title only -> voice Default (not the title)', function () {
+  var it = H._parseRow({ el: {}, json: null, title: 'Начало', qText: '', info: '15 Июля 2010●«Твой разум»●Начало', prestige: true, epNum: 0 }, win({}), plugin, q);
+  eq(it.voice, 'Default');
+});
+
+test('Online Mod film row: voice from title, quality 1080p, timeline text dropped', function () {
+  var it = H._parseRow({ el: {}, json: null, title: 'Многоголосый', qText: '360p ~ 1080p / id: 7436035054263', info: '', prestige: false, epNum: 0 },
+    win({ params: { component: 'online_mod' }, sort: [{ source: 'cdnvideohub', title: 'CDNVideoHub', selected: true }] }), { id: 'harv_online_mod', name: 'Онлайн Мод' }, q);
+  eq([it.voice, it.quality, it.sourceName], ['Многоголосый', '1080p', 'Онлайн Мод [CDNVideoHub]']);
+});
+
+test('series: season and voice from the plugin filter, episode from the Lampac episode number', function () {
+  var qs = { isSerial: true, title: 'Ведьмак', originalTitle: 'The Witcher' };
+  var w = win({ filterItems: [
+    { stype: 'voice', items: [{ title: 'Дубляж [Dragon Money Studio]', selected: true }, { title: 'LostFilm' }] },
+    { stype: 'season', items: [{ title: '4 сезон', selected: true }, { title: '1 сезон' }] }
+  ] });
+  var it = H._parseRow({ el: {}, json: null, title: 'Что тебя не убивает, то делает сильнее', qText: '480p', info: '5.2●30 Октября 2025●Дубляж [Dragon Money Studio]', prestige: true, epNum: 1 }, w, plugin, qs);
+  eq([it.season, it.episode, it.voice], [4, 1, 'Дубляж [Dragon Money Studio]']);
+});
+
+test('series: Online Mod "Сезон 2 / Серия 3" title', function () {
+  var it = H._parseRow({ el: {}, json: null, title: 'Сезон 2 / Серия 3', qText: '1080p', info: '', prestige: false, epNum: 0 },
+    win({ params: { component: 'online_mod' } }), { id: 'harv_online_mod', name: 'Онлайн Мод' }, { isSerial: true, title: 'Ведьмак' });
+  eq([it.season, it.episode], [2, 3]);
+});
+
+test('dedup: same URL from a built-in source and Online Mod -> one variant', function () {
+  var a = { sourceId: 'lumio', season: null, episode: null, voice: 'Дубляж', url: 'https://cdn.example/x/index.m3u8', qualityRank: 3, qualities: {}, subtitles: [] };
+  var b = { sourceId: 'harv_online_mod', season: null, episode: null, voice: 'Дубляж', url: 'https://cdn.example/x/index.m3u8', qualityRank: 3, qualities: {}, subtitles: [] };
+  eq(BB.Deduplication.deduplicate([a, b]).length, 1);
+});
+
+test('dedup: plugin rows without URL are never merged', function () {
+  var a = { sourceId: 'harv_cinema_online', season: null, episode: null, voice: 'Default', resolveUrl: 'https://plugin-harvest.invalid/h1', qualities: {}, subtitles: [] };
+  var b = { sourceId: 'harv_cinema_online', season: null, episode: null, voice: 'Default', resolveUrl: 'https://plugin-harvest.invalid/h2', qualities: {}, subtitles: [] };
+  eq(BB.Deduplication.deduplicate([a, b]).length, 2);
+});
+
+test('storage guard: balancer keys written by hidden windows are restored, bb9_ keys are not', function () {
+  var I = H._internals;
+  ls = {};
+  Lampa.Storage.set('online_mod_last_balanser', { 1: 'rezka2' });
+  Lampa.Storage.set('bb9_source_mode', 'hybrid');
+  H._state.searching = 1;
+  I.ensureGuard();
+  Lampa.Storage.set('online_mod_last_balanser', { 1: 'rezka2', 27205: 'anilibria2' });
+  Lampa.Storage.set('online_choice_eneyida', { 27205: { season: 0 } });
+  Lampa.Storage.set('bb9_source_mode', 'builtin');
+  H._state.searching = 0;
+  I.restoreStorage();
+  eq(lsGet('online_mod_last_balanser'), { 1: 'rezka2' });
+  eq(global.localStorage.getItem('online_choice_eneyida'), null);
+  eq(lsGet('bb9_source_mode'), 'builtin');
+  I.dropGuard();
+  ok(!H._state.guard, 'guard removed');
+});
+
+test('Lampac start: reads of online_last_balanser see the forced balancer, nothing is written', function () {
+  var I = H._internals;
+  ls = {};
+  Lampa.Storage.set('online_last_balanser', { 5: 'filmix' });
+  H._state.searching = 1;
+  I.snapshotLampac();
+  I.ensureGuard();
+  H._state.lampacForce = { movieId: 27205, bal: 'kinoteatrkg' };
+  eq(Lampa.Storage.cache('online_last_balanser', 3000, {}), { 5: 'filmix', 27205: 'kinoteatrkg' });
+  H._state.lampacForce = { movieId: 27205, bal: '' };
+  eq(Lampa.Storage.cache('online_last_balanser', 3000, {}), { 5: 'filmix' });
+  H._state.lampacForce = null;
+  eq(lsGet('online_last_balanser'), { 5: 'filmix' }, 'storage untouched');
+  H._state.searching = 0;
+  I.dropGuard();
+  ok(typeof Lampa.Storage.cache === 'function' && !H._state.guard, 'wrappers removed');
+});
+
+test('task pool never runs more than 4 at once and reports idle once', function () {
+  var I = H._internals;
+  var maxActive = 0, active = 0, idle = 0;
+  var pending = [];
+  var p = I.makePool(4, function () { idle++; });
+  for (var i = 0; i < 10; i++) p.add(function (done) { active++; maxActive = Math.max(maxActive, active); pending.push(function () { active--; done(); }); });
+  p.kick();
+  while (pending.length) pending.shift()();
+  eq([maxActive, idle], [4, 1]);
+});
+
+test('series harvest budget stays under the global hard limit', function () {
+  ok(BB.SOURCE_TIMEOUTS.harvestSeries < BB.SEARCH_HARD_LIMIT_MS, 'harvestSeries < hard limit');
+  eq(BB.SOURCE_TIMEOUTS.harvest, 35000);
+});
+
+// ---- 2.8.0 ----------------------------------------------------------------------------------
+test('2.8.0: no source mode — an old stored "installed" mode is ignored', function () {
+  Lampa.Storage.set('bb9_source_mode', 'installed');
+  eq(BB.SourceManager.getSourceMode(), 'hybrid');
+  BB.SourceManager.setSourceMode('builtin');
+  eq(BB.SourceManager.getSourceMode(), 'hybrid');
+});
+
+test('2.8.0: built-in sources take part next to installed ones', function () {
+  var list = BB.SourceManager.getEnabledAdapters({ isSerial: false }).map(function (a) { return a.origin || 'builtin'; });
+  ok(list.indexOf('builtin') !== -1, 'built-in sources are in the search');
+});
+
+test('2.8.0: all sources run at once (no queue of 6)', function () {
+  ok(BB.DEFAULTS.maxConcurrency >= 25, 'maxConcurrency ' + BB.DEFAULTS.maxConcurrency);
+  ok(BB.SEARCH_HARD_LIMIT_MS <= 50000, 'hard limit');
+  ok(BB.REVEAL_MIN_ITEMS > 0 && BB.REVEAL_AFTER_MS > 0 && BB.REVEAL_AFTER_MS <= 4000, 'list opens early');
+});
+
+test('2.8.0: Lampa settings — sections, no source mode, no "undefined" in empty fields', function () {
+  var params = [], comps = [];
+  Lampa.SettingsApi = { addComponent: function (c) { comps.push(c); }, addParam: function (p) { params.push(p); } };
+  global.BB8.I18n.setLang && global.BB8.I18n.setLang('ru');
+  BB.UI.registerSettings();
+  eq(comps[0].name, 'BLUE-BUTTON NEXT');
+  var names = params.map(function (p) { return p.param.name || ''; });
+  ok(names.indexOf('bb9_source_mode') === -1, 'no source mode param');
+  ok(names.indexOf('bb9_installed_use_ids') === -1 && names.indexOf('bb9_installed_use_proxy') === -1, 'technical switches hidden');
+  var titles = params.filter(function (p) { return p.param.type === 'title'; }).map(function (p) { return p.field.name; });
+  eq(titles, ['Основное', 'Источники', 'Сеть', 'Личные токены и серверы — по желанию', 'Дополнительно']);
+  params.filter(function (p) { return p.param.type === 'input'; }).forEach(function (p) {
+    ok(p.param.placeholder, 'placeholder for ' + p.param.name);
+  });
+  delete Lampa.SettingsApi;
+});
+
+test('2.8.0: settings window title has no stale version', function () {
+  ok(!/2\.6\.2/.test(BB.I18n.t ? BB.I18n.t('settings_title') : ''), 'no 2.6.2');
+});
+
+console.log(passed + ' passed, ' + failed + ' failed');
+process.exit(failed ? 1 : 0);
