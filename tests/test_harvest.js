@@ -65,7 +65,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'expected truthy'); }
 
 console.log('BLUE-BUTTON NEXT ' + BB.VERSION + ' — harvest tests');
 
-test('version is 2.8.5', function () { eq(BB.VERSION, '2.8.5'); });
+test('version is 2.8.6', function () { eq(BB.VERSION, '2.8.6'); });
 
 test('plugin list: only real sources, Online Mod once, UAFresh button plugin added', function () {
   var list = H.listVideoPlugins();
@@ -339,7 +339,11 @@ test('2.8.5: a plugin that only adds its own button to the film card is found; b
     btn('full-start__button selector view--myplug', 'Мой плагин', function () { Lampa.Activity.push({ url: '', title: 'Онлайн', component: 'myplug_online', movie: movie, page: 1 }); }),
     btn('full-start__button selector button--book', 'Закладки'),
     btn('full-start__button selector view--torrent', 'Торренты'),
-    btn('full-start__button selector button--play', 'Смотреть', function () {
+    // a plugin button that tries to leave the card another way (extensions screen, new window)
+    btn('full-start__button selector view--weird', 'Онлайн', function () { Lampa.Extensions.show(); global.open && global.open('http://x'); }),
+    // 2.8.6: Lampa's own "Смотреть" opens the extensions screen when no plugin is there — never pressed
+    btn('full-start__button selector button--play', 'Смотреть', function () { pressed.push('CORE PLAY'); }),
+    btn('full-start__button selector view--sources', 'Онлайн', function () {
       Lampa.Select.show({ title: 'Источник', items: [{ title: 'Источник A' }, { title: 'Торренты' }], onSelect: function (it) {
         if (it.title === 'Источник A') Lampa.Activity.push({ component: 'src_a', movie: movie, page: 1 });
         else pressed.push('TORRENT CHOICE');
@@ -353,14 +357,20 @@ test('2.8.5: a plugin that only adds its own button to the film card is found; b
   global.jQuery = fake$;
   global.document = { createEvent: function () { return { initEvent: function () {} }; } };
   Lampa.Select = { show: function () {}, close: function () {} };
+  var leftCard = [];
+  Lampa.Extensions = { show: function () { leftCard.push('extensions'); } };
+  global.open = function () { leftCard.push('window.open'); };
   H.setCardContext(render, movie);
   var list = H.listVideoPlugins();
   var byComp = {};
   list.forEach(function (p) { byComp[p.entry.component] = p; });
-  ok(byComp.myplug_online && byComp.myplug_online.name === 'Мой плагин', 'button plugin found: ' + JSON.stringify(Object.keys(byComp)));
+  ok(byComp.myplug_online && byComp.myplug_online.name === 'Мой плагин', 'button plugin found: ' + JSON.stringify(Object.keys(byComp)) + ' log: ' + H._state.log.slice(-6).join(' / ') + ' pressed: ' + pressed.join(','));
   ok(byComp.src_a, 'source chosen from the button menu found');
   ok(pressed.indexOf('Закладки') === -1 && pressed.indexOf('Торренты') === -1 && pressed.indexOf('TORRENT CHOICE') === -1, 'pressed: ' + pressed.join(','));
   ok(pressed.indexOf('BLUE-BUTTON NEXT') === -1, 'own button not pressed');
+  ok(pressed.indexOf('CORE PLAY') === -1, 'Lampa core Смотреть not pressed');
+  eq(leftCard, [], 'nothing left the card while buttons were tried');
+  delete Lampa.Extensions; delete global.open;
   eq(byComp.myplug_online.buildParams(movie).component, 'myplug_online');
   delete global.jQuery; delete global.document;
 });

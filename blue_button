@@ -1,6 +1,6 @@
 /*
  * ============================================================================
- * BLUE-BUTTON NEXT 2.8.5 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
+ * BLUE-BUTTON NEXT 2.8.6 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
  * ============================================================================
  * Strict ES5 single-file bundle (40 modules). The src/ tree is not in this repository:
  * modules are replaced in place with tools/splice_module.js (see CHANGELOG.md).
@@ -29,9 +29,9 @@
   'use strict';
   var BB = root.BB8 = root.BB8 || {};
 
-  BB.VERSION = '2.8.5';
+  BB.VERSION = '2.8.6';
   BB.EDITION = 'FULL';
-  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.8.5';
+  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.8.6';
   // IDs stay unchanged so saved settings, enabled-source maps and tokens survive the upgrade.
   BB.PLUGIN_ID = 'blue_button_next_v2_full';
   BB.COMPONENT_ID = 'blue_button_next_v2_aggregator';
@@ -8133,6 +8133,23 @@
   var MAX_SEASONS = 12;
   var MAX_VOICES = 6;
   var CONCURRENCY = 4;              // hidden windows of one plugin open at the same time
+
+  // 2.8.6: phones and TVs have little memory — a Poco phone restarted Lampa at the end of the
+  // search (owner's report). There far fewer hidden windows are opened.
+  var LIGHT = { extra: 2, extraLampac: 1, windows: 6, seasons: 3, voices: 1, concurrency: 2 };
+  function isLightDevice() {
+    try {
+      var P = L().Platform;
+      if (P && typeof P.is === 'function' && (P.is('android') || P.is('tizen') || P.is('webos') || P.is('orsay') || P.is('netcast'))) return true;
+    } catch (e) {}
+    var nav = root.navigator || {};
+    if (nav.deviceMemory && nav.deviceMemory <= 4) return true;
+    return /android|smart-?tv|tizen|web0s|webos/i.test(String(nav.userAgent || ''));
+  }
+  function limits() {
+    if (isLightDevice()) return LIGHT;
+    return { extra: MAX_EXTRA_BALANCERS, extraLampac: MAX_EXTRA_LAMPAC, windows: MAX_WINDOWS_PER_PLUGIN, seasons: MAX_SEASONS, voices: MAX_VOICES, concurrency: CONCURRENCY };
+  }
   var QUIET_MS = 1100;              // 2.8.0: 1800 -> 1100 (rows of a settled window are read sooner)
   var MIN_EMPTY_MS = 9000;          // "nothing found" only after this long without an error text
   var FOLDER_FOLLOW_MAX = 2;
@@ -8267,10 +8284,38 @@
 
   // Buttons that change something (bookmarks, likes, subscriptions, menus) are never pressed;
   // only buttons that look like "watch / online / a source" are.
-  var BTN_SKIP_RE = /button--bb3|torrent|trailer|book|bookmark|subscribe|reaction|option|rate|like|share|favo|closed|закладк|избран|обран|трейлер|торрент|подпис|підпис|реакц|оцен|нравит/i;
-  var BTN_TAKE_RE = /online|онлайн|смотр|дивит|watch|play|source|источ|джерел|view--|кино|кіно|cinema|film|фильм|фільм|hd|rezka|lampac|uakino|filmix/i;
+  // 2.8.6: Lampa's own buttons are never pressed — its "Смотреть" (button--play) opened the
+  // "install an extension" screen for real when no source plugin was there (owner's report).
+  // Only a plugin's own button counts: a view--… class, or "онлайн / online" in its text.
+  var BTN_SKIP_RE = /button--bb3|button--play|torrent|trailer|book|bookmark|subscribe|reaction|option|rate|like|share|favo|closed|extension|install|store|закладк|избран|обран|трейлер|торрент|подпис|підпис|реакц|оцен|нравит|расширен|розширен|установ|встанов|магазин/i;
+  function isSourceButton(cls, text) { return /(?:^|\s)view--/.test(cls) || /онлайн|online/i.test(text); }
   // components that are not online sources
   var DENY_COMP_RE = /^(?:full|torrents?|trailers?|iptv|actor|actors|person|category|category_full|favorite|bookmarks|settings|search|main|feed|timetable|relise|subscribes|mytorrents|about|shots|shots_card|shots_main|reels|clips)$/i; // shots = CUB short clips, not a film source (seen live)
+
+  // every function of an object replaced by noop (for the button sandbox)
+  function allFunctions(obj) {
+    var list = [];
+    if (!obj || (typeof obj !== 'object' && typeof obj !== 'function')) return list;
+    for (var k in obj) {
+      try { if (typeof obj[k] === 'function') list.push({ obj: obj, key: k, fn: noop }); } catch (e) {}
+    }
+    return list;
+  }
+
+  // 2.8.6: hidden windows never need pictures (only row texts are read); pictures of dozens of
+  // windows used up the memory of phones and Lampa restarted.
+  function stripImages(win) {
+    var $ = jq();
+    if (!$ || !win || !win.comp || win.dead) return;
+    try {
+      var r = $(win.comp.render(true));
+      r.find('img').each(function () {
+        if (this.getAttribute('src')) this.removeAttribute('src');
+        if (this.getAttribute('srcset')) this.removeAttribute('srcset');
+      });
+      r.find('[style*="background-image"]').css('background-image', 'none');
+    } catch (e) {}
+  }
 
   function probeCardButtons() {
     var ctx = state.card;
@@ -8290,7 +8335,7 @@
       var cls = String(el.className || '');
       var text = String($(el).text() || '').replace(/\s+/g, ' ').trim();
       var probe = cls + ' ' + text;
-      if (BTN_SKIP_RE.test(probe) || EXCLUDE_NAME_RE.test(probe) || !BTN_TAKE_RE.test(probe)) return;
+      if (BTN_SKIP_RE.test(probe) || EXCLUDE_NAME_RE.test(probe) || !isSourceButton(cls, text)) return;
       var pushes = [], selects = [];
       var label = '';
       var capture = function (params) { if (params && params.component) { params.__bbLabel = label; pushes.push(params); } };
@@ -8301,6 +8346,11 @@
       if (Lm.Player) patches.push({ obj: Lm.Player, key: 'play', fn: noop }, { obj: Lm.Player, key: 'playlist', fn: noop });
       if (Lm.Noty) patches.push({ obj: Lm.Noty, key: 'show', fn: noop });
       if (Lm.Loading) patches.push({ obj: Lm.Loading, key: 'start', fn: noop });
+      // 2.8.6: every other way out of the card is blocked while a button is tried
+      patches = patches.concat(allFunctions(Lm.Extensions), allFunctions(Lm.Router), allFunctions(Lm.Android), allFunctions(Lm.Settings));
+      if (Lm.Activity) patches.push({ obj: Lm.Activity, key: 'backward', fn: noop });
+      if (Lm.Utils && typeof Lm.Utils.openLink === 'function') patches.push({ obj: Lm.Utils, key: 'openLink', fn: noop });
+      if (typeof root.open === 'function') patches.push({ obj: root, key: 'open', fn: noop });
       try {
         withPatches(patches, function () { press(el); });
         // a button that first asks "which source?" (Lampa.Select): each choice that opens a source
@@ -8607,6 +8657,7 @@
       log(params.component + ': create error ' + (e && e.message));
       return null;
     }
+    stripImages(win);
     state.instances.push(win);
     return win;
   }
@@ -8989,6 +9040,7 @@
       if (ctx.cancelToken && ctx.cancelToken.cancelled) { finish('отменено'); return; }
       if (!sortSeen && win.sort && win.sort.length && hooks.onSort) { sortSeen = true; try { hooks.onSort(win); } catch (eS) {} }
       if (now() > deadline) { finish('лимит времени'); return; }
+      stripImages(win);
       var rows = readRows(win);
       if (rows.length !== lastCount) { lastCount = rows.length; stableSince = now(); return; }
       var quiet = now() - Math.max(stableSince, win.lastChange) >= QUIET_MS;
@@ -9091,11 +9143,13 @@
       return;
     }
 
-    var pool = makePool(CONCURRENCY, end);
+    var LIM = limits();
+    if (LIM === LIGHT) log(plugin.name + ": лёгкий режим (телефон/ТВ): меньше скрытых окон");
+    var pool = makePool(LIM.concurrency, end);
     var spawnedBal = {};
     var shownBal = {};
 
-    function budgetLeft() { return windows < MAX_WINDOWS_PER_PLUGIN && now() < deadline - 3000 && !(ctx.cancelToken && ctx.cancelToken.cancelled); }
+    function budgetLeft() { return windows < LIM.windows && now() < deadline - 3000 && !(ctx.cancelToken && ctx.cancelToken.cancelled); }
 
     // one task = one hidden window; sel = { stype, index, title } for season/voice windows
     function addWindowTask(params, lampac, bal, sel, isRoot) {
@@ -9147,7 +9201,7 @@
 
     function spawnBalancers(params, lampac, win) {
       var sort = win.sort || [];
-      var limit = lampac ? MAX_EXTRA_LAMPAC : MAX_EXTRA_BALANCERS;
+      var limit = lampac ? LIM.extraLampac : LIM.extra;
       var count = 0;
       if (!win.balancerKey) for (var s0 = 0; s0 < sort.length; s0++) if (sort[s0] && sort[s0].selected) win.balancerKey = sort[s0].source;
       spawnedBal[win.balancerKey || '?'] = true;
@@ -9163,7 +9217,7 @@
     // Series: other seasons (current voice) and other voices (current season) of this balancer
     function spawnFilters(params, lampac, bal, win) {
       var balObj = bal || (win.balancerKey ? { source: win.balancerKey, title: balancerTitleOf(win) } : null);
-      var types = [['season', MAX_SEASONS], ['voice', MAX_VOICES]];
+      var types = [["season", LIM.seasons], ["voice", LIM.voices]];
       for (var t = 0; t < types.length; t++) {
         var grp = filterGroup(win, types[t][0]);
         if (!grp || grp.items.length < 2) continue;
