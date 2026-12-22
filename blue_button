@@ -4576,10 +4576,47 @@
     return out;
   }
 
+  // Some streams end earlier than their declared duration: the player then waits for data that does
+  // not exist and never reports "ended" (seen live 2026-12-22: data up to 3522 s, duration 3540 s).
+  // Stalled for END_STALL_MS within the last END_ZONE_S seconds, not paused -> next episode.
+  var END_ZONE_S = 30;
+  var END_STALL_MS = 8000;
+  function isEndStall(v, lastMoveAt, nowMs) {
+    if (!v || v.paused || v.ended || v.seeking) return false;
+    var d = Number(v.duration), t = Number(v.currentTime);
+    if (!isFinite(d) || d < 300 || !(t > 0)) return false;
+    return d - t <= END_ZONE_S && nowMs - lastMoveAt >= END_STALL_MS;
+  }
+
+  var endWatch = null;
+  function watchEpisodeEnd() {
+    var Lm = root.Lampa || {};
+    if (!Lm.PlayerPlaylist || typeof Lm.PlayerPlaylist.next !== 'function' || !Lm.PlayerVideo || typeof Lm.PlayerVideo.video !== 'function' || !Lm.Player || typeof Lm.Player.opened !== 'function') return;
+    clearInterval(endWatch);
+    var lastT = -1, movedAt = Date.now(), closed = 0;
+    endWatch = setInterval(function () {
+      try {
+        // while switching the player is closed for a moment
+        if (!Lm.Player.opened()) { if (++closed > 20) { clearInterval(endWatch); endWatch = null; } return; }
+        closed = 0;
+        var v = Lm.PlayerVideo.video();
+        if (!v) return;
+        if (v.paused || v.currentTime !== lastT) { lastT = v.currentTime; movedAt = Date.now(); return; }
+        if (!isEndStall(v, movedAt, Date.now())) return;
+        movedAt = Date.now();
+        if (Lm.Storage && Lm.Storage.field && !Lm.Storage.field('playlist_next')) return; // switched off by the user
+        if (Lm.Select && typeof Lm.Select.opened === 'function' && Lm.Select.opened()) return;
+        if (typeof Lm.PlayerPlaylist.canNext === 'function' && !Lm.PlayerPlaylist.canNext()) return;
+        Lm.PlayerPlaylist.next();
+      } catch (e) {}
+    }, 1000);
+  }
+
   function play(item, allItems, query, onComplete, onError) {
     // 2.7.0: a row collected from an installed plugin is played by that plugin itself
     if (item && item.resolveType === 'plugin_harvest' && !item.url && BB.PluginHarvest) {
       BB.PluginHarvest.play(item, function () {
+        if (item.mediaType === 'tv') watchEpisodeEnd();
         if (BB.Diagnostics && typeof BB.Diagnostics.recordPlayerEvent === 'function') {
           BB.Diagnostics.recordPlayerEvent(item, true, 'Запущено плагином ' + item.sourceName);
         }
@@ -4612,6 +4649,7 @@
         root.Lampa.Player.play(payload);
         if (playlist.length > 1 && typeof root.Lampa.Player.playlist === 'function') {
           root.Lampa.Player.playlist(playlist);
+          watchEpisodeEnd();
         }
         if (BB.Diagnostics && typeof BB.Diagnostics.recordPlayerEvent === 'function') {
           BB.Diagnostics.recordPlayerEvent(readyItem, true, 'Передано в Lampa.Player (' + readyItem.format + ', ' + readyItem.quality + ')');
@@ -4636,6 +4674,7 @@
     buildPlayPayload: buildPlayPayload,
     resolveItem: resolveItem,
     buildEpisodePlaylist: buildEpisodePlaylist,
+    _isEndStall: isEndStall,
     play: play
   };
 })(typeof window !== 'undefined' ? window : global);

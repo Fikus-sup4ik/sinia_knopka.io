@@ -437,6 +437,13 @@ test('2.9.0: play() hands the whole season to Lampa.Player; a film gets no playl
   delete Lampa.Player;
 });
 
+test('2.9.0: stalled at the very end counts as the end; pause, seeking or a stall in the middle do not', function () {
+  var S = BB.PlayerManager._isEndStall;
+  function v(x) { var o = { paused: false, ended: false, seeking: false, duration: 3540, currentTime: 3524.6 }; for (var k in x) o[k] = x[k]; return o; }
+  eq([S(v({}), 0, 8000), S(v({}), 0, 5000), S(v({ paused: true }), 0, 9000), S(v({ seeking: true }), 0, 9000), S(v({ currentTime: 1500 }), 0, 60000), S(v({ duration: Infinity }), 0, 9000), S(v({ duration: 60, currentTime: 50 }), 0, 9000)],
+    [true, false, false, false, false, false, false]);
+});
+
 test('2.8.0: settings window title has no stale version', function () {
   ok(!/2\.6\.2/.test(BB.I18n.t ? BB.I18n.t('settings_title') : ''), 'no 2.6.2');
 });
