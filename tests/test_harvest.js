@@ -65,7 +65,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'expected truthy'); }
 
 console.log('BLUE-BUTTON NEXT ' + BB.VERSION + ' — harvest tests');
 
-test('version is 2.8.6', function () { eq(BB.VERSION, '2.8.6'); });
+test('version is 2.9.0', function () { eq(BB.VERSION, '2.9.0'); });
 
 test('plugin list: only real sources, Online Mod once, UAFresh button plugin added', function () {
   var list = H.listVideoPlugins();
@@ -373,6 +373,68 @@ test('2.8.5: a plugin that only adds its own button to the film card is found; b
   delete Lampa.Extensions; delete global.open;
   eq(byComp.myplug_online.buildParams(movie).component, 'myplug_online');
   delete global.jQuery; delete global.document;
+});
+
+// ---- 2.9.0 ----------------------------------------------------------------------------------
+function ep(sn, en, voice, extra) {
+  var o = { sourceId: 'src1', sourceName: 'Src [A]', mediaType: 'tv', title: 'Сериал', season: sn, episode: en, voice: voice, quality: '1080p', qualityRank: 1080,
+    url: 'https://cdn.example/s' + sn + 'e' + en + '_' + voice + '.m3u8', playableVerified: true, qualities: {}, subtitles: [] };
+  for (var k in extra || {}) o[k] = extra[k];
+  return o;
+}
+var sq = { isSerial: true, title: 'Сериал' };
+
+test('2.9.0: playlist = episodes in order, same voice, other sources left out, next season follows', function () {
+  var cur = ep(1, 2, 'LostFilm');
+  var all = [ep(2, 1, 'LostFilm'), ep(1, 3, 'Дубляж'), ep(1, 3, 'LostFilm'), ep(1, 1, 'LostFilm'), cur, ep(1, 2, 'Дубляж'),
+    ep(1, 10, 'LostFilm'), ep(1, 4, 'LostFilm', { sourceId: 'other' })];
+  var pl = BB.PlayerManager.buildEpisodePlaylist(cur, all, sq);
+  eq(pl.map(function (p) { return p.season + ':' + p.episode; }), ['1:1', '1:2', '1:3', '1:10', '2:1']);
+  eq(pl[1].url, cur.url);
+  eq(pl[2].url, 'https://cdn.example/s1e3_LostFilm.m3u8');
+});
+
+test('2.9.0: an episode without the chosen voice is still in the playlist (another voice)', function () {
+  var cur = ep(1, 1, 'LostFilm');
+  var pl = BB.PlayerManager.buildEpisodePlaylist(cur, [cur, ep(1, 2, 'Дубляж')], sq);
+  eq(pl.length, 2);
+  eq(pl[1].url, 'https://cdn.example/s1e2_Дубляж.m3u8');
+});
+
+test('2.9.0: a link not known yet is asked for when the episode starts; a failed one falls back; the player is always answered', function () {
+  var orig = BB.LampacClient.resolveCallUrl;
+  var asked = [];
+  BB.LampacClient.resolveCallUrl = function (u, h, t, onOk, onErr) {
+    asked.push(u);
+    if (/good/.test(u)) onOk({ url: 'https://cdn.example/resolved.m3u8', qualities: {} }); else onErr({ code: 'EMPTY' });
+  };
+  var cur = ep(1, 1, 'A');
+  var late = { url: '', playableVerified: false, resolveType: 'lampac_call' };
+  function l(sn, en, v, r) { var o = ep(sn, en, v, late); o.resolveUrl = r; return o; }
+  var pl = BB.PlayerManager.buildEpisodePlaylist(cur, [cur, l(1, 2, 'A', 'https://x/bad'), l(1, 2, 'B', 'https://x/good'), l(1, 3, 'A', 'https://x/bad3')], sq);
+  eq(asked, [], 'nothing asked before it is needed');
+  eq(typeof pl[1].url, 'function');
+  var calls = 0;
+  pl[1].url(function () { calls++; });
+  eq([calls, pl[1].url, asked], [1, 'https://cdn.example/resolved.m3u8', ['https://x/bad', 'https://x/good']]);
+  pl[2].url(function () { calls++; });
+  eq([calls, pl[2].url], [2, '']);
+  BB.LampacClient.resolveCallUrl = orig;
+});
+
+test('2.9.0: play() hands the whole season to Lampa.Player; a film gets no playlist', function () {
+  var got = {};
+  Lampa.Player = { play: function (d) { got.play = d; }, playlist: function (p) { got.list = p; } };
+  var cur = ep(1, 1, 'A');
+  BB.PlayerManager.play(cur, [cur, ep(1, 2, 'A'), ep(1, 3, 'A')], sq);
+  eq([got.play.season, got.play.episode, got.list.length, got.play.playlist.length], [1, 1, 3, 3]);
+  ok(got.play.playlist.indexOf(got.play) === -1, 'no circular data (Android gets it as JSON)');
+  JSON.stringify(got.play);
+  got = {};
+  var film = ep(null, null, 'A', { mediaType: 'movie' });
+  BB.PlayerManager.play(film, [film, ep(null, null, 'B', { mediaType: 'movie' })], { isSerial: false, title: 'Фильм' });
+  ok(got.play && !got.list && !got.play.playlist, 'film');
+  delete Lampa.Player;
 });
 
 test('2.8.0: settings window title has no stale version', function () {

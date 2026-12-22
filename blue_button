@@ -1,6 +1,6 @@
 /*
  * ============================================================================
- * BLUE-BUTTON NEXT 2.8.6 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
+ * BLUE-BUTTON NEXT 2.9.0 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
  * ============================================================================
  * Strict ES5 single-file bundle (40 modules). The src/ tree is not in this repository:
  * modules are replaced in place with tools/splice_module.js (see CHANGELOG.md).
@@ -29,9 +29,9 @@
   'use strict';
   var BB = root.BB8 = root.BB8 || {};
 
-  BB.VERSION = '2.8.6';
+  BB.VERSION = '2.9.0';
   BB.EDITION = 'FULL';
-  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.8.6';
+  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.9.0';
   // IDs stay unchanged so saved settings, enabled-source maps and tokens survive the upgrade.
   BB.PLUGIN_ID = 'blue_button_next_v2_full';
   BB.COMPONENT_ID = 'blue_button_next_v2_aggregator';
@@ -4414,6 +4414,12 @@
       headers: item.headers && Object.keys(item.headers).length ? item.headers : undefined
     };
 
+    // 2.9.0: Lampa finds the current playlist entry by season + episode and shows "next episode"
+    if (item.mediaType === 'tv' && item.season !== null && item.episode !== null) {
+      payload.season = Number(item.season);
+      payload.episode = Number(item.episode);
+    }
+
     if (query && query.rawCard && root.Lampa && root.Lampa.Timeline && typeof root.Lampa.Timeline.view === 'function') {
       try {
         var hash = [query.tmdbId || query.title, item.season || 0, item.episode || 0].join('_');
@@ -4477,6 +4483,99 @@
     onErr({ code: BB.STATUS.PARSE_ERROR, message: 'У элемента нет прямой видеоссылки и резолвера' });
   }
 
+  // ---------------------------------------------------------------- 2.9.0: next episode by itself
+  // Lampa's player switches to the next playlist entry when an episode ends (its own setting
+  // "playlist_next", on by default). Up to 2.8.6 the playlist held only the variants of the SAME
+  // episode, so there was nothing to switch to. Now it holds the episodes of the season and of the
+  // later seasons of the same source. An entry whose link is not known yet has a function as url:
+  // Lampa calls it when that episode is about to start (app.min.js, PlayerPlaylist 'select').
+  var PLAYLIST_MAX = 300;
+
+  // How well a variant of another episode continues what the user watches now
+  function continuityScore(it, cur) {
+    var sc = 0;
+    if (String(it.voice || '') === String(cur.voice || '')) sc += 1000;
+    if (String(it.sourceName || '') === String(cur.sourceName || '')) sc += 100;
+    if (Number(it.qualityRank || 0) === Number(cur.qualityRank || 0)) sc += 10;
+    if (it.playableVerified && it.url) sc += 1;
+    return sc;
+  }
+
+  // -> [{ season, episode, variants: [best first] }] from the current season on
+  function collectEpisodes(cur, allItems) {
+    var byKey = {}, list = [];
+    for (var i = 0; i < allItems.length; i++) {
+      var it = allItems[i];
+      if (!it || it.sourceId !== cur.sourceId || it.season === null || it.episode === null) continue;
+      var sn = Number(it.season), en = Number(it.episode);
+      if (!isFinite(sn) || !isFinite(en) || sn < Number(cur.season)) continue;
+      if (it.resolveType === 'plugin_harvest' && !it.url) continue; // played by the plugin itself
+      var k = sn + ':' + en;
+      if (!byKey[k]) { byKey[k] = { season: sn, episode: en, variants: [] }; list.push(byKey[k]); }
+      byKey[k].variants.push(it);
+    }
+    for (var j = 0; j < list.length; j++) {
+      list[j].variants.sort(function (a, b) { return continuityScore(b, cur) - continuityScore(a, cur); });
+    }
+    list.sort(function (a, b) { return (a.season - b.season) || (a.episode - b.episode); });
+    return list.slice(0, PLAYLIST_MAX);
+  }
+
+  function copyPayload(from, to) {
+    var keys = ['url', 'title', 'quality', 'subtitles', 'headers'];
+    for (var i = 0; i < keys.length; i++) {
+      if (from[keys[i]] !== undefined) to[keys[i]] = from[keys[i]]; else delete to[keys[i]];
+    }
+  }
+
+  // Entry with a deferred link. If the first variant gives no link, the next ones are tried
+  // (3 at most). The callback is always called: otherwise the player would wait forever.
+  function deferredEntry(ep, query) {
+    var cell = buildPlayPayload(ep.variants[0], query);
+    cell.url = function (call) {
+      var n = 0;
+      function tryNext() {
+        var v = ep.variants[n++];
+        if (!v || n > 3) {
+          cell.url = '';
+          if (root.Lampa && root.Lampa.Noty) root.Lampa.Noty.show('S' + ep.season + 'E' + ep.episode + ': не удалось получить ссылку / не вдалося отримати посилання');
+          call();
+          return;
+        }
+        var answered = false;
+        try {
+          resolveItem(v, new BB.Http.CancelToken(), function (ready) {
+            if (answered) return;
+            answered = true;
+            copyPayload(buildPlayPayload(ready, query), cell);
+            call();
+          }, function () {
+            if (answered) return;
+            answered = true;
+            tryNext();
+          });
+        } catch (e) {
+          if (!answered) { answered = true; tryNext(); }
+        }
+      }
+      tryNext();
+    };
+    return cell;
+  }
+
+  function buildEpisodePlaylist(cur, allItems, query) {
+    if (!cur || cur.mediaType !== 'tv' || cur.season === null || cur.episode === null || !Array.isArray(allItems)) return [];
+    var eps = collectEpisodes(cur, allItems);
+    var out = [];
+    for (var i = 0; i < eps.length; i++) {
+      var ep = eps[i];
+      if (ep.season === Number(cur.season) && ep.episode === Number(cur.episode)) { out.push(buildPlayPayload(cur, query)); continue; }
+      var best = ep.variants[0];
+      out.push(best.playableVerified && best.url ? buildPlayPayload(best, query) : deferredEntry(ep, query));
+    }
+    return out;
+  }
+
   function play(item, allItems, query, onComplete, onError) {
     // 2.7.0: a row collected from an installed plugin is played by that plugin itself
     if (item && item.resolveType === 'plugin_harvest' && !item.url && BB.PluginHarvest) {
@@ -4505,19 +4604,9 @@
       }
 
       var payload = buildPlayPayload(readyItem, query);
-      var playlist = [];
-
-      if (readyItem.mediaType === 'tv' && Array.isArray(allItems) && allItems.length > 1) {
-        for (var i = 0; i < allItems.length; i++) {
-          var sib = allItems[i];
-          if (sib.sourceId === readyItem.sourceId &&
-              sib.season === readyItem.season &&
-              sib.voice === readyItem.voice &&
-              sib.playableVerified && sib.url) {
-            playlist.push(buildPlayPayload(sib, query));
-          }
-        }
-      }
+      var playlist = buildEpisodePlaylist(readyItem, allItems, query);
+      // external players (Android, PC) get the playlist inside the data; ready links only
+      if (playlist.length > 1) payload.playlist = playlist.slice();
 
       try {
         root.Lampa.Player.play(payload);
@@ -4546,6 +4635,7 @@
   BB.PlayerManager = {
     buildPlayPayload: buildPlayPayload,
     resolveItem: resolveItem,
+    buildEpisodePlaylist: buildEpisodePlaylist,
     play: play
   };
 })(typeof window !== 'undefined' ? window : global);
@@ -10945,6 +11035,8 @@
       '.bb5-support__note{margin-top:.4em;font-size:.88em;opacity:.75;max-width:26em;line-height:1.4}',
       '.bb5-support__bar{margin:1em 0 0;justify-content:center}',
 
+      '.bb5-grid.bb5-grid--list{grid-template-columns:1fr}',
+
       // season tiles
       '.bb5-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5em,1fr));gap:.6em}',
       '.bb5-tile{padding:.9em 1em;border-radius:.8em;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.06);cursor:pointer;transition:transform .12s ease,background .12s ease}',
@@ -11628,6 +11720,8 @@
       retry: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>',
       gear: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>',
       folder: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>',
+      tiles: '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>',
+      list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
       plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
       heart: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 21s-7.5-4.6-9.6-9.2C.9 8.4 3 4.5 6.9 4.5c2.1 0 3.6 1.1 5.1 2.9 1.5-1.8 3-2.9 5.1-2.9 3.9 0 6 3.9 4.5 7.3C19.5 16.4 12 21 12 21z"/></svg>'
     };
@@ -11655,7 +11749,9 @@
 
     function playItem(item, list) {
       if (root.Lampa && root.Lampa.Noty) root.Lampa.Noty.show(tr('launching') + ': ' + sourceText(item.sourceName) + ' (' + qInfo(item).txt + ')');
-      BB.PlayerManager.play(item, list, session.query, function () {}, function (err) {
+      // series: the player gets every episode of the source, to go on to the next one by itself
+      var all = session.query && session.query.isSerial ? session.getItems() : list;
+      BB.PlayerManager.play(item, all, session.query, function () {}, function (err) {
         if (root.Lampa && root.Lampa.Noty) root.Lampa.Noty.show(tr('play_error') + ': ' + (err && err.message || 'unknown'));
       });
     }
@@ -11725,6 +11821,27 @@
       bindTvFocus(el);
       el.on('hover:enter click', wrapAction(o.onEnter || function () { playItem(item, list); }));
       return el;
+    }
+
+    // 2.9.0: "Плитки" / "Список" — chosen with a button on the screen, remembered on the device
+    function isListView() { return BB.Storage.get('view_mode', 'tiles') === 'list'; }
+
+    function episodeRow(best, epLabel, title, sub, many, onEnter) {
+      var q = qInfo(best);
+      var row = $(
+        '<div class="bb5-row selector">' +
+          '<div class="bb5-ep"></div>' +
+          '<div class="bb5-row__body"><div class="bb5-row__title"></div><div class="bb5-row__sub"></div></div>' +
+          '<div class="bb5-row__tags">' + (q.key !== 'unk' ? '<span class="bb5-tag">' + BB.Utils.escapeHtml(q.txt) + '</span>' : '') + '</div>' +
+          '<div class="bb5-row__go">' + (many ? ICON.next : ICON.play) + '</div>' +
+        '</div>'
+      );
+      row.find('.bb5-ep').text(epLabel);
+      row.find('.bb5-row__title').text(title);
+      row.find('.bb5-row__sub').text(sub);
+      bindTvFocus(row);
+      row.on('hover:enter click', wrapAction(onEnter));
+      return row;
     }
 
     function navRow(iconHtml, color, title, sub, onEnter) {
@@ -11805,6 +11922,16 @@
         barEl.append(chip(ui('Озвучка', 'Озвучення'), activeFilter.voice === 'all' ? ui('все', 'усі') : activeFilter.voice.slice(0, 22), activeFilter.voice !== 'all', openVoiceSelector));
       }
       // 2.8.1: the source is chosen with the tiles row under this bar
+
+      // 2.9.0: tiles <-> list (one episode's variants are always a list)
+      if (!isSerial || seriesNav.level !== 'variants') {
+        var asList = isListView();
+        barEl.append(chip(ui('Вид', 'Вигляд'), asList ? ui('список', 'список') : ui('плитки', 'плитки'), false, function () {
+          BB.Storage.set('view_mode', asList ? 'tiles' : 'list');
+          renderAllVisible();
+          syncController(false);
+        }, asList ? ICON.list : ICON.tiles));
+      }
 
       // variants found after the list was drawn (the list is not redrawn under the user's focus)
       var fresh = resultsRevealed && session ? session.getItems().length - lastRenderedCount : 0;
@@ -11891,6 +12018,8 @@
       var isSerial = !!(session && session.query.isSerial);
       var allItems = session ? session.getItems() : [];
       lastRenderedCount = allItems.length;
+      var listView = isListView();
+      gridEl.toggleClass('bb5-grid--list', listView);
 
       if (isSerial) {
         // 1. one folder per source
@@ -11901,6 +12030,16 @@
           var fWrap = $('<div class="bb5-folders"></div>');
           for (var fi = 0; fi < folders.length; fi++) {
             (function (folder) {
+              var openFolder = function () {
+                seriesNav.level = 'seasons';
+                seriesNav.sourceId = folder.sourceId;
+                seriesNav.season = null;
+                seriesNav.episode = null;
+                renderAllVisible();
+                syncController(true);
+              };
+              var folderMeta = folder.seasonCount + ' ' + tr('seasons_short') + ' · ' + folder.episodeCount + ' ' + tr('episodes_short');
+              if (listView) { gridEl.append(navRow(ICON.folder, folder.dot, sourceText(folder.name), folderMeta, openFolder)); return; }
               var fEl = $(
                 '<div class="bb5-folder selector">' +
                   '<div class="bb5-folder__top">' +
@@ -11912,20 +12051,13 @@
                 '</div>'
               );
               fEl.find('.bb5-folder__title').text(sourceText(folder.name));
-              fEl.find('.bb5-folder__meta').text(folder.seasonCount + ' ' + tr('seasons_short') + ' · ' + folder.episodeCount + ' ' + tr('episodes_short'));
+              fEl.find('.bb5-folder__meta').text(folderMeta);
               bindTvFocus(fEl);
-              fEl.on('hover:enter click', wrapAction(function () {
-                seriesNav.level = 'seasons';
-                seriesNav.sourceId = folder.sourceId;
-                seriesNav.season = null;
-                seriesNav.episode = null;
-                renderAllVisible();
-                syncController(true);
-              }));
+              fEl.on('hover:enter click', wrapAction(openFolder));
               fWrap.append(fEl);
             })(folders[fi]);
           }
-          gridEl.append(fWrap);
+          if (!listView) gridEl.append(fWrap);
           return;
         }
 
@@ -11936,21 +12068,26 @@
           var tiles = $('<div class="bb5-tiles"></div>');
           for (var si = 0; si < seasons.length; si++) {
             (function (sNode) {
-              var t = $('<div class="bb5-tile selector"><div class="bb5-tile__t"></div><div class="bb5-tile__s"></div></div>');
-              t.find('.bb5-tile__t').text(tr('season_n') + ' ' + sNode.season);
-              t.find('.bb5-tile__s').text(sNode.episodeCount + ' ' + tr('episodes_short'));
-              bindTvFocus(t);
-              t.on('hover:enter click', wrapAction(function () {
+              var openSeason = function () {
                 seriesNav.level = 'episodes';
                 seriesNav.season = sNode.season;
                 seriesNav.episode = null;
                 renderAllVisible();
                 syncController(true);
-              }));
+              };
+              if (listView) {
+                gridEl.append(navRow(ICON.folder, getSourceMeta(seriesNav.sourceId).dot, tr('season_n') + ' ' + sNode.season, sNode.episodeCount + ' ' + tr('episodes_short'), openSeason));
+                return;
+              }
+              var t = $('<div class="bb5-tile selector"><div class="bb5-tile__t"></div><div class="bb5-tile__s"></div></div>');
+              t.find('.bb5-tile__t').text(tr('season_n') + ' ' + sNode.season);
+              t.find('.bb5-tile__s').text(sNode.episodeCount + ' ' + tr('episodes_short'));
+              bindTvFocus(t);
+              t.on('hover:enter click', wrapAction(openSeason));
               tiles.append(t);
             })(seasons[si]);
           }
-          gridEl.append(tiles);
+          if (!listView) gridEl.append(tiles);
           return;
         }
 
@@ -11967,25 +12104,29 @@
               // "Ведьмак (1 серия)" only repeats the number -> not shown
               var epName = String(ep.episodeTitle || '').trim();
               if (/(?:сери[яи]|серія|episode|епізод|эпизод)\s*\d|\d+\s*(?:сери[яи]|серія)/i.test(epName)) epName = '';
+              var epTitle = tr('episode_n') + ' ' + ep.episode + (epName ? ' — ' + epName : '');
+              var epSub = vCount > 1
+                ? (vCount + ' ' + plural(vCount, ui('вариант', 'варіант'), ui('варианта', 'варіанти'), ui('вариантов', 'варіантів')) + ' · ' + voiceText(best))
+                : (voiceText(best) + ' · ' + String(best.format || 'hls').toUpperCase());
+              var openEpisode = function () {
+                if (vCount === 1) { playItem(best, ep.variants); return; }
+                seriesNav.level = 'variants';
+                seriesNav.episode = ep.episode;
+                activeFilter.quality = 'all';
+                activeFilter.voice = 'all';
+                renderAllVisible();
+                syncController(true);
+              };
+              if (listView) { gridEl.append(episodeRow(best, ep.seLabel || ('E' + ep.episode), epTitle, epSub, vCount > 1, openEpisode)); return; }
               epCards.append(posterCard(best, ep.variants, {
                 epLabel: ep.seLabel || ('E' + ep.episode),
-                title: tr('episode_n') + ' ' + ep.episode + (epName ? ' — ' + epName : ''),
-                sub: vCount > 1
-                  ? (vCount + ' ' + plural(vCount, ui('вариант', 'варіант'), ui('варианта', 'варіанти'), ui('вариантов', 'варіантів')) + ' · ' + voiceText(best))
-                  : (voiceText(best) + ' · ' + String(best.format || 'hls').toUpperCase()),
-                onEnter: function () {
-                  if (vCount === 1) { playItem(best, ep.variants); return; }
-                  seriesNav.level = 'variants';
-                  seriesNav.episode = ep.episode;
-                  activeFilter.quality = 'all';
-                  activeFilter.voice = 'all';
-                  renderAllVisible();
-                  syncController(true);
-                }
+                title: epTitle,
+                sub: epSub,
+                onEnter: openEpisode
               }));
             })(eps[ei]);
           }
-          gridEl.append(epCards);
+          if (!listView) gridEl.append(epCards);
           return;
         }
 
@@ -12009,6 +12150,10 @@
       for (var g = 0; g < order.length; g++) {
         var grp = groups[order[g]];
         if (order.length > 1) gridEl.append($('<div class="bb5-sec"></div>').append($('<span></span>').text(grp.info.sec)).append($('<b></b>').text(String(grp.items.length))));
+        if (listView) {
+          for (var li = 0; li < grp.items.length; li++) gridEl.append(variantRow(grp.items[li], filtered));
+          continue;
+        }
         var cardsEl = $('<div class="bb5-cards"></div>');
         for (var gi = 0; gi < grp.items.length; gi++) cardsEl.append(posterCard(grp.items[gi], filtered));
         gridEl.append(cardsEl);
