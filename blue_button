@@ -1,6 +1,6 @@
 /*
  * ============================================================================
- * BLUE-BUTTON NEXT 2.9.0 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
+ * BLUE-BUTTON NEXT 2.9.1 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
  * ============================================================================
  * Strict ES5 single-file bundle (40 modules). The src/ tree is not in this repository:
  * modules are replaced in place with tools/splice_module.js (see CHANGELOG.md).
@@ -29,9 +29,9 @@
   'use strict';
   var BB = root.BB8 = root.BB8 || {};
 
-  BB.VERSION = '2.9.0';
+  BB.VERSION = '2.9.1';
   BB.EDITION = 'FULL';
-  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.9.0';
+  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.9.1';
   // IDs stay unchanged so saved settings, enabled-source maps and tokens survive the upgrade.
   BB.PLUGIN_ID = 'blue_button_next_v2_full';
   BB.COMPONENT_ID = 'blue_button_next_v2_aggregator';
@@ -8223,7 +8223,7 @@
 
 // ==================== MODULE: src/discovery/plugin_harvest.js ====================
 /*
- * BLUE-BUTTON NEXT 2.8.0 — Harvest results of installed online plugins into the common list
+ * BLUE-BUTTON NEXT 2.9.1 — Harvest results of installed online plugins into the common list
  * Strict ES5.
  *
  * Approved by the owner on 2026-11-29 ("собрать их результаты в общий список"): the code of
@@ -8282,6 +8282,7 @@
   var QUIET_MS = 1100;              // 2.8.0: 1800 -> 1100 (rows of a settled window are read sooner)
   var MIN_EMPTY_MS = 9000;          // "nothing found" only after this long without an error text
   var FOLDER_FOLLOW_MAX = 2;
+  var INPLACE_QUIET_MS = 3000;      // no new source for this long = the plugin has them all
   var LAMPAC_GATE_MS = 4000;        // 2.8.3: 8 -> 4 s, the whole search now has 12 s
 
   // Plugins that open from a card button instead of the Manifest (facts: see header)
@@ -8291,7 +8292,28 @@
     } }
   ];
 
+  // 2.9.1: plugins that load their sources one by one into ONE window and switch source / voice
+  // inside it (no storage key to preset, as Online Mod has). Facts per component, read in the code:
+  // UAFilms (films.aartzz.pp.ua/l, component 'uafilms', 2026-12-24):
+  //  - filter 'sort' = sources ({title:'★ name', source:'name'}), first entry is "loading" with source '';
+  //    filter.onSelect('sort', {source}) redraws the film rows at once; row title = voice;
+  //  - series: rows are the episodes of a season ([data-episode]), the voices of the chosen source
+  //    are in filter 'filter' (stype 'voice', switched with {index}); the season is read from
+  //    Storage.cache('uafilms_choice')[movie.id].season when the window starts;
+  //  - its server wants a proof-of-work token: the plugin gets it itself, we never talk to the server;
+  //  - before the first run it shows its own notice (key 'uafilms_anti_scam_v1'). The notice is for
+  //    the user: we neither press OK nor skip it, we ask to open the plugin once.
+  var INPLACE = {
+    uafilms: { choiceKey: 'uafilms_choice', noticeKey: 'uafilms_anti_scam_v1' }
+  };
+  function noticePending(component) {
+    var spec = INPLACE[component];
+    if (!spec || !spec.noticeKey) return false;
+    try { return !L().Storage.get(spec.noticeKey, false); } catch (e) { return false; }
+  }
+
   var state = {
+    firstRun: {},      // component -> plugin name: its own notice has not been confirmed yet
     seq: 0,
     winSeq: 0,
     rows: {},          // hid -> { el, win }
@@ -8392,7 +8414,7 @@
     }
     // 2.8.5: any other plugin that only puts its own button on the film card (owner: "чому воно
     // не шукає серед тих, які в мене встановлено") — found by pressing that button in a sandbox
-    var found = probeCardButtons();
+    var found = probeCardButtons(seenComp);
     for (var c = 0; c < found.length; c++) {
       if (seenComp[found[c].component]) continue;
       seenComp[found[c].component] = true;
@@ -8446,7 +8468,7 @@
     } catch (e) {}
   }
 
-  function probeCardButtons() {
+  function probeCardButtons(known) {
     var ctx = state.card;
     var $ = jq();
     if (!ctx || !ctx.render || !$) return [];
@@ -8462,6 +8484,10 @@
       if (seenBtn.indexOf(el) !== -1) return;
       seenBtn.push(el);
       var cls = String(el.className || '');
+      // the button of a plugin that is already in the list tells nothing new; pressing it could
+      // start that plugin's own first-run notice (UAFilms toggles the 'modal' controller 5 s later)
+      var vm = /(?:^|\s)view--([\w-]+)/.exec(cls);
+      if (vm && ((known && known[vm[1]]) || INPLACE[vm[1]])) return;
       var text = String($(el).text() || '').replace(/\s+/g, ' ').trim();
       var probe = cls + ' ' + text;
       if (BTN_SKIP_RE.test(probe) || EXCLUDE_NAME_RE.test(probe) || !isSourceButton(cls, text)) return;
@@ -8754,7 +8780,7 @@
     var fakeActive = { activity: activity, component: params.component, card: params.movie };
 
     var FilterOrig = Lm.Filter;
-    var patches = controllerPatches(fakeActive).concat(balancerPatches(o.preBalancer));
+    var patches = controllerPatches(fakeActive).concat(balancerPatches(o.preBalancer)).concat(o.patches || []);
     if (typeof FilterOrig === 'function') {
       patches.push({ obj: Lm, key: 'Filter', fn: function (obj) {
         var f = new FilterOrig(obj);
@@ -9265,7 +9291,20 @@
       if (fresh.length && typeof ctx.onPartial === 'function') { try { ctx.onPartial(fresh); } catch (e) {} }
     }
 
+    var comp0 = plugin.entry && plugin.entry.component;
+    delete state.firstRun[comp0];
+    if (noticePending(comp0)) {
+      state.firstRun[comp0] = plugin.name;
+      reasons.push('откройте плагин один раз на карточке фильма и подтвердите его сообщение');
+      end();
+      return;
+    }
+
     var pushes = launchParams(plugin, movie);
+    if (pushes.length && INPLACE[pushes[0].component]) {
+      searchInplace(plugin, pushes[0], query, ctx, deadline, collect, function (n) { windows = n; }, end);
+      return;
+    }
     if (!pushes.length) {
       reasons.push('плагин не открыл окно для этой карточки');
       end();
@@ -9370,6 +9409,134 @@
     pool.run();
   }
 
+  // ------------------------------------------------------------------ one window, many sources (2.9.1)
+  function sourcesOf(win) {
+    var out = [];
+    for (var i = 0; i < (win.sort || []).length; i++) if (win.sort[i] && win.sort[i].source) out.push(String(win.sort[i].source));
+    return out;
+  }
+
+  // Choose a source (and a voice) in the hidden window, the way its own menu does
+  function selectInplace(win, source, voiceIndex) {
+    if (win.dead || !win.filter || typeof win.filter.onSelect !== 'function') return false;
+    try {
+      withPatches(controllerPatches(null), function () {
+        win.filter.onSelect('sort', { source: source, title: source });
+        if (voiceIndex !== null && voiceIndex !== undefined) win.filter.onSelect('filter', { stype: 'voice' }, { index: voiceIndex });
+      });
+      return true;
+    } catch (e) { log('выбор источника «' + source + '»: ' + (e && e.message)); return false; }
+  }
+
+  function findRow(win, title, episode) {
+    var rows = readRows(win);
+    for (var i = 0; i < rows.length; i++) {
+      if (episode ? Number(rows[i].el.getAttribute('data-episode')) === episode : rows[i].title === title) return rows[i].el;
+    }
+    return null;
+  }
+
+  // Episodes that have not come out yet are in the plugin's list too
+  function isAired(card, season, episode) {
+    var last = card && card.last_episode_to_air;
+    if (!last || !last.season_number) return true;
+    return season < last.season_number || (season === last.season_number && episode <= last.episode_number);
+  }
+
+  function inplaceItem(row, win, plugin, query, source, voice, voiceIndex, episode) {
+    var item = parseRow(row, win, plugin, query);
+    item.sourceName = plugin.name + ' [' + source + ']';
+    if (voice) item.voice = voice;
+    if (episode) { item.episode = episode; item.season = win.season; item.episodeTitle = row.title.replace(/^\d+\.\s*/, ''); }
+    // another source may be shown in the window by the time the user presses OK
+    state.rows[item.resolveParams.hid].locate = function () {
+      return selectInplace(win, source, voiceIndex) ? findRow(win, row.title, episode) : null;
+    };
+    return item;
+  }
+
+  function seasonPatch(component, movieId, season) {
+    var S = L().Storage, key = INPLACE[component].choiceKey, orig = S && S.cache;
+    if (!season || typeof orig !== 'function') return [];
+    return [{ obj: S, key: 'cache', fn: function (name) {
+      var r = orig.apply(S, arguments);
+      if (String(name) !== key) return r;
+      var copy = {}, k;
+      for (k in r || {}) if (Object.prototype.hasOwnProperty.call(r, k)) copy[k] = r[k];
+      copy[movieId] = { season: season };
+      return copy;
+    } }];
+  }
+
+  function searchInplace(plugin, params, query, ctx, deadline, collect, setWindows, end) {
+    var LIM = limits();
+    var card = params.movie || {};
+    var seasons = [null];
+    if (query.isSerial) {
+      seasons = [];
+      var total = Math.max(1, Number(card.number_of_seasons || (card.seasons && card.seasons.length)) || 1);
+      for (var s = 1; s <= total && seasons.length < LIM.seasons; s++) if (isAired(card, s, 1)) seasons.push(s);
+    }
+    var opened = 0;
+    var pool = makePool(LIM.concurrency, end);
+
+    function task(season) {
+      return function (taskDone) {
+        if (now() > deadline - 1500 || (ctx.cancelToken && ctx.cancelToken.cancelled)) { taskDone(); return; }
+        var win = createWindow(params, { patches: seasonPatch(params.component, card.id, season) });
+        if (!win) { collect([], 'компонент не создан', plugin.name); taskDone(); return; }
+        win.season = season;
+        setWindows(++opened);
+        var label = plugin.name + (season ? ' s' + season : '');
+        var known = '', changedAt = now(), taken = {}, got = 0;
+
+        // read every source that has arrived so far and was not read yet
+        function take() {
+          var src = sourcesOf(win), items = [];
+          for (var i = 0; i < src.length; i++) {
+            if (taken[src[i]]) continue;
+            if (!selectInplace(win, src[i], null)) continue;
+            var rows = readRows(win), j, v;
+            if (!query.isSerial) {
+              for (j = 0; j < rows.length; j++) if (!rows[j].folder && !rows[j].error) items.push(inplaceItem(rows[j], win, plugin, query, src[i], '', null, 0));
+              if (rows.length) taken[src[i]] = true;
+              continue;
+            }
+            var voices = filterGroup(win, 'voice');
+            if (!voices || !voices.items.length || !rows.length) continue;
+            taken[src[i]] = true;
+            for (v = 0; v < voices.items.length; v++) {
+              for (j = 0; j < rows.length; j++) {
+                var en = Number(rows[j].el.getAttribute('data-episode')) || 0;
+                if (en && isAired(card, season, en)) items.push(inplaceItem(rows[j], win, plugin, query, src[i], String(voices.items[v].title || ''), v, en));
+              }
+            }
+          }
+          got += items.length;
+          if (items.length) collect(items, '', label);
+        }
+
+        var timer = setInterval(function () {
+          if (win.dead || (ctx.cancelToken && ctx.cancelToken.cancelled)) { clearInterval(timer); taskDone(); return; }
+          stripImages(win);
+          var cur = sourcesOf(win).join('|');
+          if (cur !== known) { known = cur; changedAt = now(); }
+          var late = now() > deadline;
+          var settled = known && now() - changedAt >= INPLACE_QUIET_MS;
+          var why = known ? '' : emptyReason(win);
+          if (known) take();
+          if (!late && !settled && !why) return;
+          clearInterval(timer);
+          log(label + ': ' + got + ' вариантов, источники: ' + (known || '-') + (late ? ' (лимит времени)' : ''));
+          if (!got) collect([], why || (late ? 'не ответил до конца лимита времени' : 'нет строк'), label);
+          taskDone();
+        }, 300);
+      };
+    }
+    for (var i = 0; i < seasons.length; i++) pool.add(task(seasons[i]));
+    pool.run();
+  }
+
   // ------------------------------------------------------------------ registration
   function refreshAdapters() {
     if (!BB.SourceManager || !isEnabled()) return [];
@@ -9434,12 +9601,16 @@
       onErr({ code: BB.STATUS.TIMEOUT, message: 'Плагин не запустил плеер' });
     }
     t = setTimeout(check, 5000);
-    if (!press(row.el)) {
+    var target = row.el;
+    if (row.locate) { try { target = row.locate(); } catch (eL) { target = null; } }
+    if (!target || !press(target)) {
       clearTimeout(t);
       if (P) P.play = origPlay;
       onErr({ code: BB.STATUS.PARSE_ERROR, message: 'Не удалось нажать строку плагина' });
     }
   }
+
+  function firstRunNames() { var r = []; for (var k in state.firstRun) if (Object.prototype.hasOwnProperty.call(state.firstRun, k)) r.push(state.firstRun[k]); return r; }
 
   function report() {
     var list = listVideoPlugins();
@@ -9462,6 +9633,8 @@
   BB.PluginHarvest = {
     listVideoPlugins: listVideoPlugins,
     setCardContext: setCardContext,
+    firstRunNames: firstRunNames,
+    _isAired: isAired,
     refreshAdapters: refreshAdapters,
     searchPlugin: searchPlugin,
     play: play,
@@ -11583,6 +11756,9 @@
       }
       if (!running && partialCount) notes += '<div class="bb5-note">' + BB.Utils.escapeHtml(tr('note_partial').replace('{n}', partialCount)) + '</div>';
       if (corsCount && isDesktopApp()) notes += '<div class="bb5-note">' + BB.Utils.escapeHtml(tr('note_desktop_cors').replace('{n}', corsCount)) + '</div>';
+      // 2.9.1: a plugin that waits for the user to read its own first-run message
+      var firstRun = BB.PluginHarvest && BB.PluginHarvest.firstRunNames ? BB.PluginHarvest.firstRunNames() : [];
+      if (firstRun.length) notes += '<div class="bb5-note">' + BB.Utils.escapeHtml(firstRun.join(', ') + ': ' + ui('откройте этот плагин один раз на карточке фильма и подтвердите его сообщение, тогда он будет искать и здесь.', 'відкрийте цей плагін один раз на картці фільму й підтвердіть його повідомлення, тоді він шукатиме й тут.')) + '</div>';
       notesEl.html(notes);
     }
 
