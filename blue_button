@@ -8304,7 +8304,7 @@
   //  - before the first run it shows its own notice (key 'uafilms_anti_scam_v1'). The notice is for
   //    the user: we neither press OK nor skip it, we ask to open the plugin once.
   var INPLACE = {
-    uafilms: { choiceKey: 'uafilms_choice', noticeKey: 'uafilms_anti_scam_v1' }
+    uafilms: { choiceKey: 'uafilms_choice', noticeKey: 'uafilms_anti_scam_v1', lang: 'uk' } // its server marks every source lang:"uk"
   };
   function noticePending(component) {
     var spec = INPLACE[component];
@@ -9449,6 +9449,7 @@
     var item = parseRow(row, win, plugin, query);
     item.sourceName = plugin.name + ' [' + source + ']';
     if (voice) item.voice = voice;
+    if (INPLACE[win.params.component].lang) item.language = INPLACE[win.params.component].lang;
     if (episode) { item.episode = episode; item.season = win.season; item.episodeTitle = row.title.replace(/^\d+\.\s*/, ''); }
     // another source may be shown in the window by the time the user presses OK
     state.rows[item.resolveParams.hid].locate = function () {
