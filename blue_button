@@ -8662,7 +8662,8 @@
       try {
         var cur = root.localStorage ? root.localStorage.getItem(k) : null;
         if (cur === g.before[k]) continue;
-        if (g.before[k] === null) { if (root.localStorage) root.localStorage.removeItem(k); }
+        // Lampa also keeps a copy in memory (seen live: the choice stayed there after removeItem)
+        if (g.before[k] === null) { g.orig.call(S, k, '', true); if (root.localStorage) root.localStorage.removeItem(k); }
         else {
           var v = g.before[k];
           try { v = JSON.parse(v); } catch (eP) {}
@@ -9433,7 +9434,8 @@
     for (var i = 0; i < rows.length; i++) {
       if (episode ? Number(rows[i].el.getAttribute('data-episode')) === episode : rows[i].title === title) return rows[i].el;
     }
-    return null;
+    // the server may have renamed the voice meanwhile: still the source the user chose
+    return !episode && rows.length ? rows[0].el : null;
   }
 
   // Episodes that have not come out yet are in the plugin's list too
@@ -9490,16 +9492,21 @@
         var label = plugin.name + (season ? ' s' + season : '');
         var known = '', changedAt = now(), taken = {}, got = 0;
 
-        // read every source that has arrived so far and was not read yet
-        function take() {
+        // read every source that has arrived so far and was not read yet; the last time (final)
+        // all of them once more, for voices a source got later
+        function take(final) {
           var src = sourcesOf(win), items = [];
           for (var i = 0; i < src.length; i++) {
-            if (taken[src[i]]) continue;
+            if (taken[src[i]] && (!final || query.isSerial)) continue;
             if (!selectInplace(win, src[i], null)) continue;
             var rows = readRows(win), j, v;
             if (!query.isSerial) {
-              for (j = 0; j < rows.length; j++) if (!rows[j].folder && !rows[j].error) items.push(inplaceItem(rows[j], win, plugin, query, src[i], '', null, 0));
-              if (rows.length) taken[src[i]] = true;
+              if (rows.length && !taken[src[i]]) taken[src[i]] = {};
+              for (j = 0; j < rows.length; j++) {
+                if (rows[j].folder || rows[j].error || taken[src[i]][rows[j].title]) continue;
+                taken[src[i]][rows[j].title] = true;
+                items.push(inplaceItem(rows[j], win, plugin, query, src[i], '', null, 0));
+              }
               continue;
             }
             var voices = filterGroup(win, 'voice');
@@ -9527,6 +9534,7 @@
           if (known) take();
           if (!late && !settled && !why) return;
           clearInterval(timer);
+          if (known) take(true);
           log(label + ': ' + got + ' вариантов, источники: ' + (known || '-') + (late ? ' (лимит времени)' : ''));
           if (!got) collect([], why || (late ? 'не ответил до конца лимита времени' : 'нет строк'), label);
           taskDone();

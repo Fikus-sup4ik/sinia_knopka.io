@@ -444,6 +444,39 @@ test('2.9.0: stalled at the very end counts as the end; pause, seeking or a stal
     [true, false, false, false, false, false, false]);
 });
 
+// ---- 2.9.1 UAFilms ----------------------------------------------------------------------------
+test('2.9.1: UAFilms is not started before the user confirmed its own notice, and says so', function () {
+  ls = {};
+  components.uafilms = function Uaf() {};
+  var launched = 0, res = null;
+  var plugin = { id: 'harv_uafilms', name: 'UAFilms', entry: { component: 'uafilms', onContextLauch: function () { launched++; } }, kind: 'manifest' };
+  H.searchPlugin(plugin, { rawCard: { id: 27205 }, isSerial: false }, { timeoutMs: 5000 }, function (r) { res = r; });
+  eq([launched, res.items.length, H.firstRunNames()], [0, 0, ['UAFilms']]);
+  ok(/откройте плагин один раз/.test(res.error.message), res.error.message);
+  Lampa.Storage.set('uafilms_anti_scam_v1', true);
+  H.searchPlugin(plugin, { rawCard: { id: 27205 }, isSerial: false }, { timeoutMs: 5000 }, function (r) { res = r; });
+  eq([launched, H.firstRunNames()], [1, []]);
+  delete components.uafilms;
+});
+
+test('2.9.1: the button of a plugin that is already known is not pressed', function () {
+  var pressedUaf = 0;
+  var movie = { id: 5, title: 'X' };
+  var b = { className: 'full-start__button selector view--uafilms', text: 'UAFilms', dispatchEvent: function () { pressedUaf++; } };
+  var render = {};
+  global.jQuery = function (x) { return x === render ? { find: function () { return { each: function (cb) { cb.call(b); } }; } } : { text: function () { return x.text; } }; };
+  global.document = { createEvent: function () { return { initEvent: function () {} }; } };
+  H.setCardContext(render, movie);
+  H.listVideoPlugins();
+  eq(pressedUaf, 0);
+  delete global.jQuery; delete global.document;
+});
+
+test('2.9.1: episodes that have not come out yet are left out', function () {
+  var card = { last_episode_to_air: { season_number: 2, episode_number: 3 } };
+  eq([H._isAired(card, 1, 9), H._isAired(card, 2, 3), H._isAired(card, 2, 4), H._isAired(card, 3, 1), H._isAired({}, 9, 9)], [true, true, false, false, true]);
+});
+
 test('2.8.0: settings window title has no stale version', function () {
   ok(!/2\.6\.2/.test(BB.I18n.t ? BB.I18n.t('settings_title') : ''), 'no 2.6.2');
 });
