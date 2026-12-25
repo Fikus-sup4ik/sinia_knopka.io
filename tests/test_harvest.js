@@ -65,7 +65,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'expected truthy'); }
 
 console.log('BLUE-BUTTON NEXT ' + BB.VERSION + ' — harvest tests');
 
-test('version is 2.9.1', function () { eq(BB.VERSION, '2.9.1'); });
+test('version is 2.10.0', function () { eq(BB.VERSION, '2.10.0'); });
 
 test('plugin list: only real sources, Online Mod once, UAFresh button plugin added', function () {
   var list = H.listVideoPlugins();
@@ -250,7 +250,7 @@ test('2.8.0: Lampa settings — sections, no source mode, no "undefined" in empt
   ok(names.indexOf('bb9_source_mode') === -1, 'no source mode param');
   ok(names.indexOf('bb9_installed_use_ids') === -1 && names.indexOf('bb9_installed_use_proxy') === -1, 'technical switches hidden');
   var titles = params.filter(function (p) { return p.param.type === 'title'; }).map(function (p) { return p.field.name; });
-  eq(titles, ['Основное', 'Источники', 'Сеть', 'Личные токены и серверы — по желанию', 'Дополнительно']);
+  eq(titles, ['Основное', 'Кнопка «Смотреть сразу»', 'Источники', 'Сеть', 'Личные токены и серверы — по желанию', 'Дополнительно']);
   params.filter(function (p) { return p.param.type === 'input'; }).forEach(function (p) {
     ok(p.param.placeholder, 'placeholder for ' + p.param.name);
   });

@@ -1355,7 +1355,8 @@
   }
 
   // Play a harvested row: press the hidden row, the plugin starts Lampa.Player itself
-  function play(item, onOk, onErr) {
+  // opts.limitMs (2.10.0, magic button): how long to wait for the plugin, 25 s by default
+  function play(item, onOk, onErr, opts) {
     var hid = item && item.resolveParams && item.resolveParams.hid;
     var row = hid && state.rows[hid];
     if (!row || !row.el || (row.win && row.win.dead)) {
@@ -1377,16 +1378,18 @@
       };
     }
     var waited = 0;
+    var limitMs = Number(opts && opts.limitMs) || 25000;
+    var stepMs = Math.min(5000, limitMs);
     function check() {
-      waited += 5000;
+      waited += stepMs;
       if (started) return;
       var asking = root.document && root.document.body && /selectbox--open/.test(root.document.body.className || '');
-      if (asking && waited < 180000) { t = setTimeout(check, 5000); return; }
-      if (waited < 25000) { t = setTimeout(check, 5000); return; }
+      if (asking && waited < 180000) { t = setTimeout(check, stepMs); return; }
+      if (waited < limitMs) { t = setTimeout(check, stepMs); return; }
       if (P && P.play !== origPlay) P.play = origPlay;
       onErr({ code: BB.STATUS.TIMEOUT, message: 'Плагин не запустил плеер' });
     }
-    t = setTimeout(check, 5000);
+    t = setTimeout(check, stepMs);
     var target = row.el;
     if (row.locate) { try { target = row.locate(); } catch (eL) { target = null; } }
     if (!target || !press(target)) {

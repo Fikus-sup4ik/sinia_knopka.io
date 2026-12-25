@@ -1,8 +1,10 @@
-// The bundle must contain src/discovery/plugin_harvest.js exactly (run tools/splice_module.js)
+// The bundle must contain every module of src/ exactly (run: node tools/build.js)
 var fs = require('fs');
 var path = require('path');
 var root = path.join(__dirname, '..');
 var bundle = fs.readFileSync(path.join(root, 'blue_button'), 'utf8').replace(/\r\n/g, '\n');
-var mod = fs.readFileSync(path.join(root, 'src', 'discovery', 'plugin_harvest.js'), 'utf8').replace(/\r\n/g, '\n').replace(/\n*$/, '');
-if (bundle.indexOf(mod) === -1) { console.log('OUT OF SYNC: run node tools/splice_module.js blue_button src/discovery/plugin_harvest.js src/discovery/plugin_harvest.js'); process.exit(1); }
+require('../tools/modules.js').forEach(function (m) {
+  var mod = fs.readFileSync(path.join(root, m), 'utf8').replace(/\r\n/g, '\n').replace(/\n*$/, '');
+  if (bundle.indexOf(mod) === -1) { console.log('OUT OF SYNC: ' + m + ' — run node tools/build.js'); process.exit(1); }
+});
 console.log('in sync');
