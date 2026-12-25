@@ -17,4 +17,7 @@ echo "== unit tests (harvest + 2.8.0)"
 node tests/test_harvest.js
 echo "== unit tests (magic button 2.10.0)"
 node tests/test_magic.js
+echo "== plugin for Zorya TV"
+node tests/check_es5.js zorya_fast.js
+node tests/test_zorya.js
 echo "ALL TESTS PASSED"
