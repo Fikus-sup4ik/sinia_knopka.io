@@ -332,10 +332,11 @@
   function addButtons() {
     var panel = L().PlayerPanel && L().PlayerPanel.render && L().PlayerPanel.render();
     if (!panel || panel.find('.bb-direct').length) return;
+    if (!root.document.getElementById('bb212-css')) root.$('<style id="bb212-css">.bb-direct .button{width:auto!important;display:flex;align-items:center;padding-left:.8em;padding-right:.8em}.bb-direct .button svg{flex:0 0 auto}.bb-direct .button span{margin-left:.5em;white-space:nowrap}.bb-direct .tooltip{display:none!important}</style>').appendTo('head');
     var box = root.$('<div class="player-panel__box-buttons bb-direct"></div>');
     function add(kind, icon, text) {
-      var b = root.$('<div class="button selector bb-direct__' + kind + '">' + icon + '<div class="tooltip"></div></div>');
-      b.find('.tooltip').text(text);
+      var b = root.$('<div class="button selector bb-direct__' + kind + '">' + icon + '<span></span><div class="tooltip"></div></div>');
+      b.find('.tooltip,span').text(text); // the phone menu takes the name from .tooltip
       b.on('hover:enter', function () { openMenu(kind); });
       box.append(b);
     }

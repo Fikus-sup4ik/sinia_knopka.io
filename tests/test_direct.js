@@ -5,7 +5,7 @@ function bus(n) { return { follow: function (e, f) { (follow[n + e] = follow[n +
 function fire(e, d) { (follow[e] || []).forEach(function (f) { f(d || {}); }); }
 var stub = { find: function () { return stub; }, first: function () { return stub; }, prepend: function () {}, append: function () {}, text: function () { return stub; }, addClass: function () {}, on: function () {}, remove: function () {}, length: 1 };
 var video = { currentTime: 0, duration: 6000 };
-global.document = { body: { className: '' }, querySelector: function () { return null; } };
+global.document = { getElementById: function () { return {}; }, body: { className: '' }, querySelector: function () { return null; } };
 global.$ = function () { return stub; };
 global.Lampa = {
   Storage: { get: function (k, d) { return k in store ? store[k] : d; }, set: function (k, v) { store[k] = v; } },
