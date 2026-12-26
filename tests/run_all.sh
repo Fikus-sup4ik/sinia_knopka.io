@@ -6,8 +6,6 @@ echo "== ES5 check of the bundle"
 node tests/check_es5.js blue_button
 echo "== ES5 check of the harvest module source"
 node tests/check_es5.js src/discovery/plugin_harvest.js
-node tests/check_es5.js src/player/picker.js
-node tests/check_es5.js src/player/direct.js
 node tests/check_es5.js magic_button.js
 echo "== ES5 checker self-test"
 node tests/test_es5_checker.js
@@ -15,8 +13,6 @@ echo "== bundle == src modules (tools/build.js was run)"
 node tests/check_module_in_sync.js
 echo "== unit tests (harvest + 2.8.0)"
 node tests/test_harvest.js
-echo "== blue button straight into the player"
-node tests/test_direct.js
 echo "== plugin for Zorya TV"
 node tests/check_es5.js zorya_fast.js
 node tests/test_zorya.js

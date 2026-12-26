@@ -65,7 +65,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'expected truthy'); }
 
 console.log('BLUE-BUTTON NEXT ' + BB.VERSION + ' — harvest tests');
 
-test('version is 2.12.0, the magic button is not inside', function () { eq(BB.VERSION, '2.12.0'); eq([typeof BB.MagicPlay, typeof BB.MagicPicker, typeof BB.PlayerIntro], ['undefined', 'undefined', 'undefined']); });
+test('version is 2.11.0, the magic button is not inside', function () { eq(BB.VERSION, '2.11.0'); eq([typeof BB.MagicPlay, typeof BB.MagicPicker, typeof BB.PlayerIntro], ['undefined', 'undefined', 'undefined']); });
 
 test('plugin list: only real sources, Online Mod once, UAFresh button plugin added', function () {
   var list = H.listVideoPlugins();

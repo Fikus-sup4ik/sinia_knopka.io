@@ -1355,8 +1355,7 @@
   }
 
   // Play a harvested row: press the hidden row, the plugin starts Lampa.Player itself
-  // opts.limitMs (2.10.0): how long to wait for the plugin, 25 s by default
-  // opts.alive() (2.12.0): false when this start was given up; opts.onPlay(data): true = the data was taken, no new start
+  // opts.limitMs (2.10.0, magic button): how long to wait for the plugin, 25 s by default
   function play(item, onOk, onErr, opts) {
     var hid = item && item.resolveParams && item.resolveParams.hid;
     var row = hid && state.rows[hid];
@@ -1373,9 +1372,7 @@
         started = true;
         P.play = origPlay;
         clearTimeout(t);
-        if (opts && opts.alive && !opts.alive()) return;
-        var taken = opts && opts.onPlay && opts.onPlay(arguments[0]);
-        var r = taken ? undefined : origPlay.apply(this, arguments);
+        var r = origPlay.apply(this, arguments);
         onOk();
         return r;
       };
