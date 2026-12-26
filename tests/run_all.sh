@@ -14,6 +14,8 @@ echo "== bundle == src modules (tools/build.js was run)"
 node tests/check_module_in_sync.js
 echo "== unit tests (harvest + 2.8.0)"
 node tests/test_harvest.js
+echo "== unit tests (instant start, menus of the player)"
+node tests/test_magic.js
 echo "== plugin for Zorya TV"
 node tests/check_es5.js zorya_fast.js
 node tests/test_zorya.js

@@ -1,9 +1,8 @@
 /*
- * ЗОРЯ ТВ: швидкий перегляд 1.1.1 — a Lampa plugin that works only inside Зоря ТВ. Strict ES5.
+ * ЗОРЯ ТВ: швидкий перегляд 1.2.0 — a Lampa plugin that works only inside Зоря ТВ. Strict ES5.
  *
- * 1. "Watch now" button and the opening animation of the player: a separate plugin,
- *    https://github.com/Fikus-sup4ik/lampa-divitisa-odrazu.
- *    It is loaded from here when it is not installed; it never runs twice.
+ * 1. BLUE-BUTTON NEXT (2.12.0+) starts the film at once from its blue button. It is loaded from here
+ *    when it is not installed; it never runs twice.
  * 2. Ads before the player stay, but without the empty wait:
  *    - Lampa always holds a title for 3.8 s before the ad; here the ad starts when its player is loaded;
  *    - after an ad was really shown the next one comes not earlier than in 5 minutes. Lampa has this
@@ -15,7 +14,7 @@
   if (typeof window === 'undefined' || window.zorya_fast_loaded) return;
   window.zorya_fast_loaded = true;
 
-  var BUTTON = 'https://fikus-sup4ik.github.io/lampa-divitisa-odrazu/odrazu.js';
+  var BLUE = 'https://fikus-sup4ik.github.io/sinia_knopka.io/blue_button';
   var COOLING_MS = 5 * 60000;
   var TITLE_MS = 3500;   // the wait inside Lampa (app.min.js, launch() of the preroll)
   var DARK_MS = 300;     // and the darkening after it
@@ -24,18 +23,18 @@
 
   function isZorya() { return !!window.zorya_tv; }
 
-  // ------------------------------------------------------------------ «Дивитися одразу»
-  function loadButton() {
-    if (window.magic_button_loaded) return;
+  // ------------------------------------------------------------------ BLUE-BUTTON NEXT
+  function loadBlue() {
+    if (window.plugin_blue_button_next_loaded) return;
     var list = [];
     try { list = window.Lampa.Storage.get('plugins', '[]') || []; } catch (e) {}
     for (var i = 0; i < list.length; i++) {
       var p = list[i], url = typeof p === 'string' ? p : p && p.url;
-      if (url && /lampa-divitisa-odrazu\/odrazu|sinia_knopka\.io\/magic_button/.test(url)) return; // Lampa loads it itself, or the user has switched it off
+      if (url && /sinia_knopka\.io\/blue_button/.test(url) && (typeof p === 'string' || Number(p.status) !== 0)) return; // Lampa loads it itself
     }
     var s = document.createElement('script');
     s.async = true;
-    s.src = BUTTON;
+    s.src = BLUE;
     document.body.appendChild(s);
   }
 
@@ -120,12 +119,12 @@
       if (window.Lampa.Noty) window.Lampa.Noty.show('Цей плагін працює лише в «Зорі ТВ»');
       return;
     }
-    try { loadButton(); } catch (e) {}
+    try { loadBlue(); } catch (e) {}
     try { hookTimer(); } catch (e1) {}
     try { hookPlayer(); } catch (e2) {}
   }
 
-  window.zorya_fast = { version: '1.1.1', _skipOnce: skipOnce };
+  window.zorya_fast = { version: '1.2.0', _skipOnce: skipOnce };
 
   if (window.Lampa) {
     if (window.appready) start();
