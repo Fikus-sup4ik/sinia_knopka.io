@@ -1,6 +1,6 @@
 /*
  * ============================================================================
- * BLUE-BUTTON NEXT 2.11.1 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
+ * BLUE-BUTTON NEXT 2.11.2 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
  * ============================================================================
  * Strict ES5 single-file bundle (40 modules). The src/ tree is not in this repository:
  * modules are replaced in place with tools/build.js (see CHANGELOG.md).
@@ -29,9 +29,9 @@
   'use strict';
   var BB = root.BB8 = root.BB8 || {};
 
-  BB.VERSION = '2.11.1';
+  BB.VERSION = '2.11.2';
   BB.EDITION = 'FULL';
-  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.11.1';
+  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.11.2';
   // IDs stay unchanged so saved settings, enabled-source maps and tokens survive the upgrade.
   BB.PLUGIN_ID = 'blue_button_next_v2_full';
   BB.COMPONENT_ID = 'blue_button_next_v2_aggregator';
@@ -9319,6 +9319,10 @@
     }
 
     var pushes = launchParams(plugin, movie);
+    if (pushes.length && pushes[0].component === OBRIJ) {
+      searchObrij(plugin, pushes[0], query, ctx, deadline, collect, function (n) { windows = n; }, end);
+      return;
+    }
     if (pushes.length && INPLACE[pushes[0].component]) {
       searchInplace(plugin, pushes[0], query, ctx, deadline, collect, function (n) { windows = n; }, end);
       return;
@@ -9563,6 +9567,208 @@
     pool.run();
   }
 
+  // ------------------------------------------------------------------ Обрій TV (2.11.2)
+  // One window with up to 11 Ukrainian sites (UASerials, Eneyida, UAFlix, UAFilm...). Read in its
+  // code and seen live 2026-12-26: the sites are checked first ("Джерело: … (2/5…)"), then source and
+  // voice are chosen in its own Select menus and season / range of episodes with tabs; every choice
+  // redraws the window at once, because the checked pages are kept. Its choice is stored under
+  // 'obrij_…_choice_<id>': our choices are not written there, the user's own one stays.
+  var OBRIJ = 'obrij_tv_watch';
+
+  function obFind(win, sel) { var $r = rowRoot(win); return $r ? $r.find(sel) : jq()([]); }
+  function obClean(s) { return String(s || '').replace(/★/g, '').replace(/\(\d+\/\d+…?\)/g, '').replace(/\s+/g, ' ').trim(); }
+
+  // Runs fn so that nothing of the hidden window is seen or remembered; onMenu gets its Select menus
+  function obQuiet(fn, onMenu) {
+    var Lm = L(), S = Lm.Storage, oSet = S && S.set;
+    var p = controllerPatches(null);
+    if (Lm.Select) p.push({ obj: Lm.Select, key: 'show', fn: onMenu || noop });
+    if (Lm.Noty) p.push({ obj: Lm.Noty, key: 'show', fn: noop });
+    if (typeof oSet === 'function') p.push({ obj: S, key: 'set', fn: function (name) { if (/_choice_\d+$/.test(String(name))) return undefined; return oSet.apply(S, arguments); } });
+    return withPatches(p, fn);
+  }
+
+  function obPill(win, label) {
+    var hit = null;
+    obFind(win, '.ob-filter').each(function () {
+      var $l = jq()(this).find('.ob-label');
+      if (!hit && $l.length && String($l.text()).indexOf(label) === 0) hit = this;
+    });
+    return hit;
+  }
+  function obValue(win, label) { var b = obPill(win, label); return b ? String(jq()(b).find('strong').text() || '') : ''; }
+  function obMenu(win, label) {
+    var menu = null, b = obPill(win, label);
+    if (b) obQuiet(function () { press(b); }, function (m) { menu = m; });
+    return menu && Array.isArray(menu.items) ? menu : null;
+  }
+  function obChoose(win, label, name) {
+    if (!name || obClean(obValue(win, label)) === name) return true;
+    var menu = obMenu(win, label);
+    for (var i = 0; menu && i < menu.items.length; i++) {
+      if (obClean(menu.items[i].title) !== name) continue;
+      (function (it) { obQuiet(function () { menu.onSelect(it); }); })(menu.items[i]);
+      return obClean(obValue(win, label)) === name;
+    }
+    return false;
+  }
+
+  // Tabs: [{ el, text, on }]; seasons, or ranges of episodes of a long season
+  function obTabs(win, ranges) {
+    var out = [];
+    obFind(win, ranges ? '.ob-ranges .ob-filter' : '.ob-tabs .ob-filter').each(function () {
+      var $e = jq()(this);
+      if (!ranges && $e.closest('.ob-ranges').length) return;
+      out.push({ el: this, text: String($e.find('strong').text() || '').trim(), on: $e.hasClass('ob-active') });
+    });
+    return out;
+  }
+  function obTab(win, ranges, text) {
+    if (!text) return true;
+    var tabs = obTabs(win, ranges);
+    for (var i = 0; i < tabs.length; i++) {
+      if (tabs[i].text !== text) continue;
+      if (!tabs[i].on) (function (el) { obQuiet(function () { press(el); }); })(tabs[i].el);
+      return true;
+    }
+    return false;
+  }
+  function obBusy(win) { return obFind(win, '.ob-skel-card').length > 0; }
+
+  function obGo(win, at) {
+    if (win.dead) return false;
+    try { return obChoose(win, 'Джерело', at.source) && !obBusy(win) && obTab(win, false, at.season) && obChoose(win, 'Озвучка', at.voice) && obTab(win, true, at.range); }
+    catch (e) { log('Обрій: ' + (e && e.message)); return false; }
+  }
+
+  function obCards(win) {
+    var out = [], rows = readRows(win);
+    for (var i = 0; i < rows.length; i++) {
+      var $e = jq()(rows[i].el);
+      if (!$e.hasClass('ob-card') || $e.find('.ob-soon-badge').length) continue;
+      rows[i].epNum = parseInt($e.find('.ob-tile-num').text(), 10) || 0;
+      out.push(rows[i]);
+    }
+    return out;
+  }
+
+  // Sources of the menu that have a video. "немає відео" = checked, empty; "перевіряємо…" = not ready;
+  // "інша назва" / "інший рік" = another film; "Всі джерела" repeats the same sites
+  function obSources(menu) {
+    var out = [];
+    for (var i = 0; menu && i < menu.items.length; i++) {
+      var it = menu.items[i], sub = String(it.subtitle || '');
+      if (/^(?:★\s*)?(?:Торенти|Всі джерела)/.test(it.title) || /немає відео|перевіряємо|інша назва|інший рік/.test(sub)) continue;
+      out.push({ name: obClean(it.title), quality: maxQuality(sub.split(' · ').slice(0, 3).join(' ')) });
+    }
+    return out;
+  }
+
+  function obItem(row, win, plugin, query, at, quality) {
+    var item = parseRow(row, win, plugin, query);
+    item.sourceName = plugin.name + ' [' + at.source + ']';
+    if (at.voice) item.voice = at.voice;
+    if (item.quality === 'Unknown' && quality) item.quality = quality;
+    item.language = BB.Utils.detectLanguageFromText(item.voice, 'uk'); // Ukrainian sites only
+    if (query.isSerial) {
+      var sm = /Сезон\s*(\d+)/.exec(at.season || textOf(jq()(row.el), '.ob-card-sub'));
+      item.episode = row.epNum || item.episode;
+      item.season = sm ? Number(sm[1]) : item.season;
+      item.episodeTitle = row.title.replace(/^\d+\.\s*/, '');
+    }
+    state.rows[item.resolveParams.hid].locate = function () {
+      if (!obGo(win, at)) return null;
+      var cards = obCards(win);
+      for (var i = 0; i < cards.length; i++) if (cards[i].epNum === row.epNum) return cards[i].el;
+      return null;
+    };
+    return item;
+  }
+
+  function searchObrij(plugin, params, query, ctx, deadline, collect, setWindows, end) {
+    var LIM = limits();
+    var win = createWindow(params, {});
+    if (!win) { collect([], 'компонент не создан', plugin.name); end(); return; }
+    setWindows(1);
+    var got = 0, seen = {};
+    function stopped() { return win.dead || (ctx.cancelToken && ctx.cancelToken.cancelled); }
+
+    function read(sources) {
+      var steps = [];
+      function next() {
+        if (stopped()) { end(); return; }
+        var step = steps.shift();
+        if (!step || now() > deadline + 800) {
+          log(plugin.name + ': ' + got + ' вариантов, источники: ' + sources.map(function (s) { return s.name; }).join('|'));
+          if (!got) collect([], 'нет строк', plugin.name);
+          end();
+          return;
+        }
+        try { step(); } catch (e) { log(plugin.name + ': ' + (e && e.message)); }
+        setTimeout(next, 0);
+      }
+      function cards(at, quality) {
+        return function () {
+          if (!obGo(win, at)) return;
+          var ranges = at.range === undefined ? obTabs(win, true) : [];
+          if (ranges.length > 1) {
+            for (var r = ranges.length - 1; r >= 0; r--) steps.unshift(cards({ source: at.source, season: at.season, voice: at.voice, range: ranges[r].text }, quality));
+            return;
+          }
+          var rows = obCards(win), items = [];
+          for (var i = 0; i < rows.length; i++) {
+            var key = [at.source, at.season, at.voice, rows[i].epNum, rows[i].epNum ? '' : i].join('|');
+            if (seen[key]) continue;
+            seen[key] = true;
+            items.push(obItem(rows[i], win, plugin, query, at, quality));
+          }
+          got += items.length;
+          if (items.length) collect(items, '', plugin.name + ' [' + at.source + ']');
+        };
+      }
+      function voices(at, quality) {
+        return function () {
+          if (!obGo(win, at)) return;
+          var menu = obMenu(win, 'Озвучка');
+          var list = menu ? menu.items.slice(0, Math.max(LIM.voices, 1)) : [];
+          if (!list.length) { steps.unshift(cards(at, quality)); return; }
+          for (var v = list.length - 1; v >= 0; v--) {
+            steps.unshift(cards({ source: at.source, season: at.season, voice: obClean(list[v].title) }, maxQuality(list[v].subtitle) || quality));
+          }
+        };
+      }
+      function source(s) {
+        return function () {
+          var at = { source: s.name };
+          if (!obGo(win, at)) return;
+          var tabs = query.isSerial ? obTabs(win, false).filter(function (t) { return /^(?:✓\s*)?Сезон\s*\d+$/.test(t.text); }).slice(0, LIM.seasons) : [];
+          if (!tabs.length) { steps.unshift(voices(at, s.quality)); return; }
+          for (var t = tabs.length - 1; t >= 0; t--) steps.unshift(voices({ source: s.name, season: tabs[t].text }, s.quality));
+        };
+      }
+      for (var i = 0; i < sources.length; i++) steps.push(source(sources[i]));
+      next();
+    }
+
+    var timer = setInterval(function () {
+      if (stopped()) { clearInterval(timer); end(); return; }
+      stripImages(win);
+      var late = now() > deadline - 1000;
+      var label = obValue(win, 'Джерело');
+      var empty = obFind(win, '.ob-empty');
+      var ready = !obBusy(win) && !/\(\d+\/\d+/.test(label) && (obCards(win).length > 0 || empty.length > 0);
+      if (!ready && !late) return;
+      clearInterval(timer);
+      var sources = obSources(obMenu(win, 'Джерело'));
+      if (!sources.length) {
+        collect([], String(empty.first().text() || '').trim() || (late ? 'не ответил до конца лимита времени' : 'нет видео'), plugin.name);
+        end();
+        return;
+      }
+      read(sources);
+    }, 300);
+  }
+
   // ------------------------------------------------------------------ registration
   function refreshAdapters() {
     if (!BB.SourceManager || !isEnabled()) return [];
@@ -9670,6 +9876,8 @@
     destroyAll: destroyAll,
     isEnabled: isEnabled,
     report: report,
+    _obSources: obSources,
+    _obClean: obClean,
     _folderScore: folderScore,
     _parseRow: parseRow,
     _maxQuality: maxQuality,
