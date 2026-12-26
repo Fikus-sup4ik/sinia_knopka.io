@@ -1336,7 +1336,7 @@
     pool.run();
   }
 
-  // ------------------------------------------------------------------ Обрій TV (2.11.2)
+  // ------------------------------------------------------------------ Обрій TV (2.12.1)
   // One window with up to 11 Ukrainian sites (UASerials, Eneyida, UAFlix, UAFilm...). Read in its
   // code and seen live 2026-12-26: the sites are checked first ("Джерело: … (2/5…)"), then source and
   // voice are chosen in its own Select menus and season / range of episodes with tabs; every choice

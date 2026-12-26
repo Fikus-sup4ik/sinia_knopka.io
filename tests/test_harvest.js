@@ -65,7 +65,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'expected truthy'); }
 
 console.log('BLUE-BUTTON NEXT ' + BB.VERSION + ' — harvest tests');
 
-test('version is 2.11.2, the magic button is not inside', function () { eq(BB.VERSION, '2.11.2'); eq([typeof BB.MagicPlay, typeof BB.MagicPicker, typeof BB.PlayerIntro], ['undefined', 'undefined', 'undefined']); });
+test('version is 2.12.1', function () { eq(BB.VERSION, '2.12.1'); });
 
 test('plugin list: only real sources, Online Mod once, UAFresh button plugin added', function () {
   var list = H.listVideoPlugins();
@@ -250,7 +250,7 @@ test('2.8.0: Lampa settings — sections, no source mode, no "undefined" in empt
   ok(names.indexOf('bb9_source_mode') === -1, 'no source mode param');
   ok(names.indexOf('bb9_installed_use_ids') === -1 && names.indexOf('bb9_installed_use_proxy') === -1, 'technical switches hidden');
   var titles = params.filter(function (p) { return p.param.type === 'title'; }).map(function (p) { return p.field.name; });
-  eq(titles, ['Основное', 'Источники', 'Сеть', 'Личные токены и серверы — по желанию', 'Дополнительно']);
+  eq(titles, ['Основное', 'Синяя кнопка', 'Источники', 'Сеть', 'Личные токены и серверы — по желанию', 'Дополнительно']);
   params.filter(function (p) { return p.param.type === 'input'; }).forEach(function (p) {
     ok(p.param.placeholder, 'placeholder for ' + p.param.name);
   });
@@ -505,7 +505,7 @@ test('2.11.1: a probed variant gets its quality, the link is not kept, mp4 is no
   } finally { global.setTimeout = oT; BB.Http.getText = oG; BB.PlayerManager.resolveItem = oR; }
 });
 
-test('2.11.2: Обрій TV: every source with a video, not the empty ones and not the torrents', function () {
+test('2.12.1: Обрій TV: every source with a video, not the empty ones and not the torrents', function () {
   var s = H._obSources({ items: [{ title: '★ Eneyida', subtitle: 'HD 1080p · Сам удома · 1990' }, { title: 'UASerials', subtitle: 'немає відео · Сам удома' }, { title: 'UAKino', subtitle: '62 сер. · 5 сез. · 720p · Назва 1080 · 2008' }, { title: 'UAFlix', subtitle: 'перевіряємо…' }, { title: 'Торенти (UA)', subtitle: 'Фільтр' }, { title: '★ Всі джерела', subtitle: 'є відео' }, { title: 'UASerial', subtitle: '1080p · інший рік: 2021' }] });
   eq(s, [{ name: 'Eneyida', quality: '1080p' }, { name: 'UAKino', quality: '720p' }]);
   eq(H._obClean('★ Eneyida (2/5…)'), 'Eneyida');
