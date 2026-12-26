@@ -45,7 +45,7 @@
   function setPhase(r, phase) { r.phase = phase; r.phaseAt = Date.now(); }
 
   // ------------------------------------------------------------------------------------- names
-  function sourceName(item) { return String(item.sourceName || item.sourceId || '').replace(/\s*\((?:плагин|установлен)\)\s*$/i, ''); }
+  function sourceName(item) { return String(item.sourceName || item.sourceId || '').replace(/\s*\((?:плагин|установлен)\)\s*$/i, '').replace(/\s*[~-]\s*\d{3,4}p?\s*\]/i, ']'); }
   function voiceName(entry) { return entry.voice.name || ui('Озвучка не указана', 'Озвучення не вказано'); }
   function langName(lang) { return { uk: ui('украинский', 'українська'), ru: ui('русский', 'російська'), en: ui('английский', 'англійська') }[lang] || lang; }
   function qualityName(item) { return Number(item.qualityRank) ? String(item.quality) : ''; }
@@ -68,7 +68,7 @@
   function pickOpts(r, tried) {
     return {
       langs: BB.QualitySorter.parseLangPrefs(), stats: P().stats(), tried: tried || {},
-      title: r.card.title || r.card.name || '', voice: r.serial ? P().rememberedVoice(r.card) : ''
+      title: r.card.title || r.card.name || '', year: String(r.card.release_date || '').slice(0, 4), voice: r.serial ? P().rememberedVoice(r.card) : ''
     };
   }
 
@@ -265,7 +265,7 @@
     return P().rank(ep ? P().itemsOf(all, ep) : all, pickOpts(r));
   }
   function entryOf(r, item) {
-    var v = P().voiceInfo(item);
+    var v = P().voiceInfo(item, r.card.title || r.card.name || '');
     return { item: item, voice: v, source: P().sourceInfo(item) };
   }
 

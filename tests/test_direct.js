@@ -23,6 +23,7 @@ global.Lampa = {
     play: function (d) { work = d; opened = true; fire('player:start', d); }, close: function () { closed++; opened = false; fire('player:destroy'); }
   }
 };
+follow["panel:quality"] = [function (e) { work.url = e.url; }]; // as Lampa does
 require(path.resolve(process.argv[2] || path.join(__dirname, '..', 'blue_button')));
 var BB = global.BB8, D = BB.DirectPlay, passed = 0, failed = 0, chain = [];
 function eq(a, b) { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error('expected ' + JSON.stringify(b) + ' got ' + JSON.stringify(a)); }
@@ -59,6 +60,13 @@ test('rows: one per voice, one per source', function (done) {
   var cur = list.filter(function (e) { return e.item === B; })[0];
   eq(D._voiceRows(list, cur).map(function (r) { return r.entry.item.sourceName; }), ['Rezka', 'Rezka']);
   eq(D._sourceRows(list, cur).map(function (r) { return r.entry.item.voice; }), ['Дубляж', 'Дубляж']);
+  done();
+});
+test('names of videos are not voices, another film is left out', function (done) {
+  var V = BB.VariantPicker, o = { title: 'Начало', year: '2010', langs: ['uk', 'ru', 'en'] };
+  function name(voice, src) { var r = V.rank([it(voice, src, 1080)], o)[0]; return r ? r.voice.name : null; }
+  eq([name('Начало (2010) 4K | фантастика', 'Lumio [VK Видео]'), name('Начало (2010) | Inception (Дубляж)', 'WTCH [Rutube]'), name('Начало', 'Z01 [X]'), name('1080p', 'Z01'), name('По умолчанию', 'Z01'),
+    name('Начало времен | Year One (2009)', 'WTCH [Rutube]'), name('Кубик в Кубе', 'Lumio')], ['', 'Дубляж', '', '', '', null, 'Кубик в Кубе']);
   done();
 });
 test('another source: the player stays open and the position is kept', function (done) {

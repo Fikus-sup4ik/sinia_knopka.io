@@ -67,6 +67,7 @@
     ['lumio', 54, /lumio|phantom/i],
     ['z01', 50, /z01/i],
     ['wtch', 50, /wtch|smotret/i],
+    ['rutube', 15, /rutube/i],
     ['vk', 15, /vk\s*видео|vk\s*video|(?:^|\[)vk(?:\]|$)/i]
   ];
 
@@ -89,9 +90,22 @@
   var LANG_STEP = 320;
 
   function text(v) { return String(v === undefined || v === null ? '' : v); }
-  function isDefaultVoice(v) { return !v || /^(?:default|unknown|озвучка|озвучення|перевод|переклад|плеер|player)$/i.test(v); }
+  function isDefaultVoice(v) { return !v || /^(?:default|unknown|озвучка|озвучення|перевод|переклад|плеер|player|по умолчанию|за замовчуванням|неизвестный|невідомий)$/i.test(v); }
+  function letters(v) { return text(v).toLowerCase().replace(/ё/g, 'е').replace(/[^0-9a-zа-яіїєґ]+/g, ' ').trim(); }
+  // Sites with videos of their users give the name of the video, not of the voice
+  var UGC_RE = /rutube|vk\s*видео|vk\s*video|(?:^|\[)vk(?:\]|$)/i;
+  function isVideoName(raw, src, title) {
+    if (UGC_RE.test(src)) return true;
+    var t = letters(title), v = letters(raw);
+    return t.length > 1 && (v === t || v.indexOf(t + ' ') === 0);
+  }
+  // "Year One (2009)" among the answers for a film of 2010 is another film
+  function isOtherYear(raw, year, src) {
+    var m = /\(\s*((?:19|20)\d\d)\s*\)/.exec(raw);
+    return !!(m && Number(year) && Math.abs(Number(m[1]) - Number(year)) > (UGC_RE.test(src) ? 0 : 1));
+  }
 
-  function voiceInfo(item) {
+  function voiceInfo(item, title) {
     var raw = text(item && item.voice).replace(/\s+/g, ' ').trim();
     var src = text(item && item.sourceName);
     var studio = null;
@@ -120,8 +134,14 @@
     else if (isDefaultVoice(raw)) key = '';
     else if (kind !== 'unknown') key = lang + ':' + kind;
     else key = lang + ':' + raw.toLowerCase().replace(/[\[(].*?[\])]/g, ' ').replace(/\b(?:4k|uhd|hdr|sdr|\d{3,4}p)\b/g, ' ').replace(/[^0-9a-zа-яёіїєґ]+/g, ' ').trim();
+    var name = isDefaultVoice(raw) ? '' : raw;
+    if (isVideoName(raw, src, title)) {
+      name = kind === 'dub' ? 'Дубляж' : kind === 'mvo' ? 'Многоголосый' : studio ? raw : '';
+      if (!name) key = '';
+    }
     if (key === lang + ':') key = '';
-    return { key: key, kind: kind, lang: lang, studio: studio ? studio[0] : '', fame: studio ? studio[1] : 0, name: isDefaultVoice(raw) ? '' : raw };
+    if (!key) name = '';
+    return { key: key, kind: kind, lang: lang, studio: studio ? studio[0] : '', fame: studio ? studio[1] : 0, name: name };
   }
 
   function sourceInfo(item) {
@@ -199,7 +219,8 @@
       if (!isPlayable(it)) continue;
       var label = [TRAILER_RE.test(text(o.title)) ? '' : it.title, it.voice].join(' '); // "Trailer Park Boys" is not a trailer
       if (TRAILER_RE.test(label)) continue;
-      var v = voiceInfo(it), s = sourceInfo(it);
+      if (it.mediaType !== 'tv' && isOtherYear(text(it.voice), o.year, text(it.sourceName))) continue;
+      var v = voiceInfo(it, o.title), s = sourceInfo(it);
       if (v.key) { if (!offers[v.key]) offers[v.key] = {}; offers[v.key][s.key] = 1; }
       if (o.tried && o.tried[it.id]) continue;
       infos.push({ item: it, voice: v, source: s, cam: CAM_RE.test([it.voice, it.rawQuality, it.releaseTag].join(' ')) });
