@@ -697,7 +697,7 @@
   var VIEWED_RE = /\s*\/?\s*(?:просмотрено|переглянуто|viewed|watched)(?![а-яёa-z]).*$/i;
   var ERROR_ROW_RE = /заблокирован|правообладател|недоступн|не\s*найден|ничего\s*не\s*найдено|нічого\s*не\s*знайдено|ошибка|помилка|blocked|unavailable|not\s*found/i;
   var AUTH_RE = /аккаунт|акаунт|увійдіть|войдите|авториз|вход|увійти|login|sign\s*in|реєстрац|регистрац|підписк|подписк/i;
-  var SKIP_ROW_SEL = '.explorer__files-head, .explorer__left, .explorer-card, .filter, .torrent-filter, .head, .menu, .empty, .online-empty, .online-prestige-watched, .simple-button, [class*="__filter"], [class*="__tabs"], [class*="__login"], [class*="__actions"], [class*="__empty"]';
+  var SKIP_ROW_SEL = '.ob-filters, .explorer__files-head, .explorer__left, .explorer-card, .filter, .torrent-filter, .head, .menu, .empty, .online-empty, .online-prestige-watched, .simple-button, [class*="__filter"], [class*="__tabs"], [class*="__login"], [class*="__actions"], [class*="__empty"]';
 
   function rowRoot(win) {
     var $ = jq();
@@ -734,7 +734,7 @@
       var item = null;
       try { item = $el.data('item'); } catch (eD) { item = null; }
       if (item && typeof item === 'object' && !json) json = { s: item.season, e: item.episode, title: item.title };
-      var title = textOf($el, '[class*="__title"]') || (json && json.title) || String($el.text() || '').replace(/\s+/g, ' ').trim();
+      var title = textOf($el, '[class*="__title"], .ob-card-title') || (json && json.title) || String($el.text() || '').replace(/\s+/g, ' ').trim();
       if (!title) return;
       var qText = textOf($el, '[class*="quality"]').replace(VIEWED_RE, '');
       var info = textOf($el, '[class*="__info"]');
@@ -807,7 +807,10 @@
   // Per-component facts (see header): UAFresh rows carry the film title, the voice is on its
   // own "Озвучка: <name>" button.
   var ROW_HINTS = {
-    uakino_online: { titleIsVoice: false, voiceFromWindow: true, voiceButtonSel: '.uakino-online__filter', voiceButtonRe: /^\s*Озвучка:?\s*/i }
+    uakino_online: { titleIsVoice: false, voiceFromWindow: true, voiceButtonSel: '.uakino-online__filter', voiceButtonRe: /^\s*Озвучка:?\s*/i },
+    // 2.11.1 Обрій TV (seen live): .ob-filters are its controls (source, voice, continue, refresh,
+    // help), .ob-card are the videos; the quality stands once, in the header ("HD 1080p")
+    obrij_tv_watch: { titleIsVoice: false, voiceFromWindow: true, voiceButtonSel: '.ob-filter', voiceButtonRe: /^\s*Озвучка:?\s*/i, qualitySel: '.ob-meta-badge' }
   };
 
   function windowVoice(win, hint) {
@@ -816,9 +819,14 @@
     var v = '';
     $r.find(hint.voiceButtonSel).each(function () {
       var t = String(jq()(this).text() || '').replace(/\s+/g, ' ').trim();
-      if (!v && hint.voiceButtonRe.test(t)) v = t.replace(hint.voiceButtonRe, '').trim();
+      if (!v && hint.voiceButtonRe.test(t)) v = t.replace(hint.voiceButtonRe, '').replace(/[\s▾★]+$/, '').trim();
     });
     return v;
+  }
+
+  function windowQuality(win, hint) {
+    var $r = hint.qualitySel ? rowRoot(win) : null;
+    return $r ? maxQuality($r.find(hint.qualitySel).text()) : '';
   }
 
   function isFilmTitle(t, query) {
@@ -841,6 +849,7 @@
     var isSerial = !!query.isSerial;
     var hint = ROW_HINTS[win.params && win.params.component] || {};
     var voice = json.translate || json.voice_name || '';
+    if (!quality) quality = windowQuality(win, hint);
     if (!voice && hint.voiceFromWindow) voice = windowVoice(win, hint);
     // Series: the voice chosen in the plugin's own filter applies to every episode row
     if (!voice && isSerial) voice = win.voice || filterTitle(win, 'voice');

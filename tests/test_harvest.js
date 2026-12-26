@@ -65,7 +65,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'expected truthy'); }
 
 console.log('BLUE-BUTTON NEXT ' + BB.VERSION + ' — harvest tests');
 
-test('version is 2.11.0, the magic button is not inside', function () { eq(BB.VERSION, '2.11.0'); eq([typeof BB.MagicPlay, typeof BB.MagicPicker, typeof BB.PlayerIntro], ['undefined', 'undefined', 'undefined']); });
+test('version is 2.11.1, the magic button is not inside', function () { eq(BB.VERSION, '2.11.1'); eq([typeof BB.MagicPlay, typeof BB.MagicPicker, typeof BB.PlayerIntro], ['undefined', 'undefined', 'undefined']); });
 
 test('plugin list: only real sources, Online Mod once, UAFresh button plugin added', function () {
   var list = H.listVideoPlugins();
@@ -475,6 +475,33 @@ test('2.9.1: the button of a plugin that is already known is not pressed', funct
 test('2.9.1: episodes that have not come out yet are left out', function () {
   var card = { last_episode_to_air: { season_number: 2, episode_number: 3 } };
   eq([H._isAired(card, 1, 9), H._isAired(card, 2, 3), H._isAired(card, 2, 4), H._isAired(card, 3, 1), H._isAired({}, 9, 9)], [true, true, false, false, true]);
+});
+
+// ---- 2.11.1 quality -----------------------------------------------------------------------------
+test('2.11.1: quality is read from the HLS master playlist', function () {
+  var F = BB.QualityProbe._fromMaster;
+  eq([F('RESOLUTION=640x344\nRESOLUTION=1920x1038'), F('RESOLUTION=1440x1080'), F('RESOLUTION=1280x692'), F('RESOLUTION=858x462'), F('RESOLUTION=3840x1600'), F('#EXTM3U\n#EXTINF:6,')], ['1080p', '1080p', '720p', '480p', '2160p', '']);
+  eq([BB.QualityProbe._fromSourceName('Z01 [HDVB ~ 1080p]'), BB.QualityProbe._fromSourceName('Z01 [LordFilm]')], ['1080p', '']);
+});
+
+test('2.11.1: only variants without a quality are asked; plugin rows never', function () {
+  var C = BB.QualityProbe._canProbe;
+  eq([C({ qualityRank: 1080, url: 'u' }), C({ qualityRank: 0, url: 'u' }), C({ qualityRank: 0, resolveType: 'plugin_harvest' }), C({ qualityRank: 0, resolveType: 'rezka_stream' }), C({ qualityRank: 0, resolveType: 'rezka_stream' }, true)], [false, true, false, false, true]);
+});
+
+test('2.11.1: a probed variant gets its quality, the link is not kept, mp4 is not downloaded, a dead balancer is left alone', function () {
+  var oT = global.setTimeout, oG = BB.Http.getText, oR = BB.PlayerManager.resolveItem, asked = [], tried = 0, upd = [];
+  global.setTimeout = function (fn, ms) { if (!ms) fn(); return 0; };
+  BB.Http.getText = function (u, o, ok1) { asked.push(u); ok1('RESOLUTION=1920x800'); };
+  BB.PlayerManager.resolveItem = function (it, tk, ok1, er) { if (it.sourceName === 'dead') { tried++; er({}); return; } it.url = 'http://x/a.m3u8'; ok1(it); };
+  try {
+    var a = { id: 'qa', sourceName: 's', qualityRank: 0, url: '', resolveType: 'lampac_call', resolveUrl: 'r' };
+    var b = { id: 'qb', sourceName: 'm', qualityRank: 0, url: 'http://x/film.mp4', format: 'mp4' };
+    var list = [a, b];
+    for (var i = 0; i < 6; i++) list.push({ id: 'qd' + i, sourceName: 'dead', qualityRank: 0, url: '', resolveType: 'lampac_call' });
+    BB.QualityProbe.create(function (it) { upd.push(it.id); }).add(list);
+    eq([a.quality, a.qualityBucket, a.url, upd, asked, tried], ['1080p', '1080p', '', ['qa'], ['http://x/a.m3u8'], 3]);
+  } finally { global.setTimeout = oT; BB.Http.getText = oG; BB.PlayerManager.resolveItem = oR; }
 });
 
 test('2.8.0: settings window title has no stale version', function () {
