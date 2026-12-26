@@ -1,7 +1,8 @@
 /*
- * ЗОРЯ ТВ: швидкий перегляд 1.1.0 — a Lampa plugin that works only inside Зоря ТВ. Strict ES5.
+ * ЗОРЯ ТВ: швидкий перегляд 1.1.1 — a Lampa plugin that works only inside Зоря ТВ. Strict ES5.
  *
- * 1. "Watch now" button and the opening animation of the player: a separate plugin, magic_button.js.
+ * 1. "Watch now" button and the opening animation of the player: a separate plugin,
+ *    https://github.com/Fikus-sup4ik/lampa-divitisa-odrazu.
  *    It is loaded from here when it is not installed; it never runs twice.
  * 2. Ads before the player stay, but without the empty wait:
  *    - Lampa always holds a title for 3.8 s before the ad; here the ad starts when its player is loaded;
@@ -14,7 +15,7 @@
   if (typeof window === 'undefined' || window.zorya_fast_loaded) return;
   window.zorya_fast_loaded = true;
 
-  var BUTTON = 'https://fikus-sup4ik.github.io/sinia_knopka.io/magic_button.js';
+  var BUTTON = 'https://fikus-sup4ik.github.io/lampa-divitisa-odrazu/odrazu.js';
   var COOLING_MS = 5 * 60000;
   var TITLE_MS = 3500;   // the wait inside Lampa (app.min.js, launch() of the preroll)
   var DARK_MS = 300;     // and the darkening after it
@@ -23,14 +24,14 @@
 
   function isZorya() { return !!window.zorya_tv; }
 
-  // ------------------------------------------------------------------ magic_button.js
+  // ------------------------------------------------------------------ «Дивитися одразу»
   function loadButton() {
     if (window.magic_button_loaded) return;
     var list = [];
     try { list = window.Lampa.Storage.get('plugins', '[]') || []; } catch (e) {}
     for (var i = 0; i < list.length; i++) {
       var p = list[i], url = typeof p === 'string' ? p : p && p.url;
-      if (url && /sinia_knopka\.io\/magic_button/.test(url)) return; // Lampa loads it itself, or the user has switched it off
+      if (url && /lampa-divitisa-odrazu\/odrazu|sinia_knopka\.io\/magic_button/.test(url)) return; // Lampa loads it itself, or the user has switched it off
     }
     var s = document.createElement('script');
     s.async = true;
@@ -124,7 +125,7 @@
     try { hookPlayer(); } catch (e2) {}
   }
 
-  window.zorya_fast = { version: '1.1.0', _skipOnce: skipOnce };
+  window.zorya_fast = { version: '1.1.1', _skipOnce: skipOnce };
 
   if (window.Lampa) {
     if (window.appready) start();
