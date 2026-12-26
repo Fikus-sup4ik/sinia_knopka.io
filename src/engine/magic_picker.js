@@ -1,7 +1,7 @@
 // ==================== MODULE: src/engine/magic_picker.js ====================
 
 /*
- * BLUE-BUTTON NEXT 2.10.0 — Magic button: which variant to start without asking
+ * Magic button: which variant to start without asking
  * Strict ES5, no DOM. Order of importance (owner: "лучшая озвучка, самая популярная, и самый
  * популярный источник; качество легко сменить в плеере"):
  *   1. language of the voice (setting lang_pref);

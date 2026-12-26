@@ -1,7 +1,7 @@
 // ==================== MODULE: src/ui/magic_play.js ====================
 
 /*
- * BLUE-BUTTON NEXT 2.10.0 — Magic button on the film card: one press -> the film plays
+ * Magic button on the film card: one press -> the film plays
  * Strict ES5. Search (the same as on the BLUE-BUTTON screen) -> MagicPicker -> player.
  * A variant that gives no link, or whose video does not start, is replaced by the next best one
  * (MAX_TRIES at most). "Back" stops everything; "choose myself" opens the BLUE-BUTTON screen.
@@ -547,6 +547,11 @@
       if (!e || (e.type !== 'complite' && e.type !== 'complete')) return;
       try { addCardButton(e); } catch (err) {}
     });
+    // the plugin came later than the card that is on the screen
+    try {
+      var a = activeCard(), movie = a && (a.card || a.movie);
+      if (movie && movie.id && (movie.title || movie.name) && a.activity.render().find('.button--bb3').length) addCardButton({ object: a, data: { movie: movie } });
+    } catch (err2) {}
   }
 
   BB.MagicPlay = {

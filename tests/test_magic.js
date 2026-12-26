@@ -1,8 +1,12 @@
-// Magic button (2.10.0): which variant, which episode, which fallback. usage: node tests/test_magic.js
+// magic_button.js: which variant, which episode, which fallback. usage: node tests/test_magic.js [blue_button] [magic_button.js]
 var path = require('path');
 var store = {};
 global.Lampa = { Storage: { get: function (k, d) { return k in store ? store[k] : d; }, set: function (k, v) { store[k] = v; } } };
 require(path.resolve(process.argv[2] || path.join(__dirname, '..', 'blue_button')));
+global.window = global;
+var file = path.resolve(process.argv[3] || path.join(__dirname, '..', 'magic_button.js'));
+require(file);
+global.magic_button.modules();
 var BB = global.BB8, M = BB.MagicPicker;
 var passed = 0, failed = 0;
 function test(name, fn) { store = {}; try { fn(); passed++; console.log('  ok   ' + name); } catch (e) { failed++; console.log('  FAIL ' + name + '\n       ' + e.message); } }
@@ -18,6 +22,9 @@ function best(items, o) { var r = M.rank(items, o || {})[0]; return r && r.item.
 
 console.log('BLUE-BUTTON NEXT ' + BB.VERSION + ' — magic button tests');
 
+test('needs BLUE-BUTTON NEXT 2.10 or newer', function () {
+  eq(['2.9.1', '2.10.0', '2.11.0', '3.0.0', ''].map(global.magic_button._fits), [false, true, true, true, false]);
+});
 test('Ukrainian names are recognised (Cyrillic, no \\b)', function () {
   eq(M.voiceInfo(it('Цікава Ідея', 'X', 1080)).lang, 'uk');
   eq(M.voiceInfo(it('НеЗупиняйПродакшн', 'X', 1080)).lang, 'uk');

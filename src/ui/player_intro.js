@@ -1,7 +1,7 @@
 // ==================== MODULE: src/ui/player_intro.js ====================
 
 /*
- * BLUE-BUTTON NEXT 2.10.0 — How Lampa's built-in player opens
+ * How Lampa's built-in player opens
  * Strict ES5. One full-screen "stage" above the player: the film's picture, its title and what is
  * being started. When the video really has a frame, the stage dissolves and the cinema bars open.
  *   - magic button: the stage grows out of the button and stays during the whole search;
