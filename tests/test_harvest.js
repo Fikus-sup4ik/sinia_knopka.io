@@ -497,10 +497,11 @@ test('2.11.1: a probed variant gets its quality, the link is not kept, mp4 is no
   try {
     var a = { id: 'qa', sourceName: 's', qualityRank: 0, url: '', resolveType: 'lampac_call', resolveUrl: 'r' };
     var b = { id: 'qb', sourceName: 'm', qualityRank: 0, url: 'http://x/film.mp4', format: 'mp4' };
-    var list = [a, b];
+    var a2 = { id: 'qa', sourceName: 's', qualityRank: 0, url: '', resolveType: 'lampac_call', resolveUrl: 'r' };
+    var list = [a, b, a2];
     for (var i = 0; i < 6; i++) list.push({ id: 'qd' + i, sourceName: 'dead', qualityRank: 0, url: '', resolveType: 'lampac_call' });
     BB.QualityProbe.create(function (it) { upd.push(it.id); }).add(list);
-    eq([a.quality, a.qualityBucket, a.url, upd, asked, tried], ['1080p', '1080p', '', ['qa'], ['http://x/a.m3u8'], 3]);
+    eq([a.quality, a2.quality, a.url, upd, asked, tried], ['1080p', '1080p', '', ['qa', 'qa'], ['http://x/a.m3u8'], 3]);
   } finally { global.setTimeout = oT; BB.Http.getText = oG; BB.PlayerManager.resolveItem = oR; }
 });
 

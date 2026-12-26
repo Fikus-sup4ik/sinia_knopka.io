@@ -12414,6 +12414,7 @@
       }
 
       // Films: variants grouped by quality (best first), the sorter's order kept inside a group
+      probeFilms();
       var filtered = filterAndSortItems(allItems, activeFilter, false);
       if (!filtered.length) { gridEl.append(emptyBlock()); return; }
       var groups = {}, order = [];
@@ -13406,23 +13407,26 @@
   // onUpdate(item) is called for every item whose quality was found. Returns { add, stop }.
   function create(onUpdate) {
     var token = new BB.Http.CancelToken();
-    var queue = [], busy = {}, fails = {}, active = 0, total = 0, stopped = false;
+    var queue = [], waiting = {}, fails = {}, active = 0, total = 0, stopped = false;
 
-    function finish(item, id, label) {
+    // the list is rebuilt from new copies while the search goes on: every copy gets the answer
+    function finish(id, label) {
+      var items = waiting[id] || [];
+      delete waiting[id];
       known[id] = label;
-      if (apply(item, label)) onUpdate(item);
+      for (var i = 0; i < items.length; i++) if (apply(items[i], label)) onUpdate(items[i]);
     }
     function next() {
       while (!stopped && active < CONCURRENCY && queue.length) {
         (function (job) {
           var name = job.item.sourceName || job.item.sourceId;
-          if ((fails[name] || 0) >= MAX_FAILS) { finish(job.item, job.id, fromSourceName(name)); return; }
+          if ((fails[name] || 0) >= MAX_FAILS) { finish(job.id, fromSourceName(name)); return; }
           active++;
           probe(job.item, token, function (label) {
             active--;
             if (stopped) return;
             fails[name] = label ? 0 : (fails[name] || 0) + 1;
-            finish(job.item, job.id, label || fromSourceName(name));
+            finish(job.id, label || fromSourceName(name));
             next();
           });
         })(queue.shift());
@@ -13435,8 +13439,9 @@
           if (!canProbe(it, o && o.deep)) continue;
           var id = it.id;
           if (known[id] !== undefined) { apply(it, known[id]); continue; }
-          if (busy[id] || total >= MAX_ITEMS) continue;
-          busy[id] = true;
+          if (waiting[id]) { if (waiting[id].indexOf(it) === -1) waiting[id].push(it); continue; }
+          if (total >= MAX_ITEMS) continue;
+          waiting[id] = [it];
           total++;
           queue.push({ item: it, id: id });
         }
