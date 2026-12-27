@@ -6,8 +6,7 @@
  * A variant that gives no link, or whose video does not start, is replaced by the next best one
  * (MAX_TRIES at most). "Back" stops everything; "choose myself" opens the BLUE-BUTTON screen.
  *
- * 2.12.0: the blue button itself starts this (setting blue_instant); the small "Watch now"
- * button next to it does the same (setting magic_on).
+ * It is started only by the small "Watch now" button (setting magic_on); the blue button opens the list.
  * The search goes on while the film plays: PlayerSwitch offers what it finds on the player's panel.
  *
  * Speed: the search starts when the film card opens (prepare), and the link of the best variant is
@@ -321,7 +320,7 @@
     BB.PlayerIntro.close();
     backToCard();
     noty(text);
-    if (r.list) openList(r.card); // the blue button always leads somewhere
+    if (r.list) openList(r.card); // nothing started: the list instead of a dead end
   }
 
   function openList(card) {
@@ -516,7 +515,7 @@
     var now = activeCard();
     if (now && activity && now.activity !== activity) return;
     clearTimeout(prepT);
-    if (!card || !(flag('blue_instant') || flag('magic_on')) || !flag('magic_prefetch')) return;
+    if (!card || !flag('magic_on') || !flag('magic_prefetch')) return;
     prepT = setTimeout(function () {
       var a = activeCard();
       if (run || !a || (activity && a.activity !== activity) || playerOpened()) return;
@@ -580,7 +579,6 @@
   BB.MagicPlay = {
     attach: attach,
     openList: openList,
-    instant: function () { return flag('blue_instant'); },
     start: start,
     cancel: cancel,
     state: function () { return run ? { phase: run.phase, tries: run.tries, target: run.target } : null; }

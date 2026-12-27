@@ -1,6 +1,6 @@
 /*
  * ============================================================================
- * BLUE-BUTTON NEXT 2.12.1 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
+ * BLUE-BUTTON NEXT 2.12.2 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
  * ============================================================================
  * Strict ES5 single-file bundle (47 modules). The src/ tree is not in this repository:
  * modules are replaced in place with tools/build.js (see CHANGELOG.md).
@@ -29,9 +29,9 @@
   'use strict';
   var BB = root.BB8 = root.BB8 || {};
 
-  BB.VERSION = '2.12.1';
+  BB.VERSION = '2.12.2';
   BB.EDITION = 'FULL';
-  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.12.1';
+  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.12.2';
   // IDs stay unchanged so saved settings, enabled-source maps and tokens survive the upgrade.
   BB.PLUGIN_ID = 'blue_button_next_v2_full';
   BB.COMPONENT_ID = 'blue_button_next_v2_aggregator';
@@ -13402,12 +13402,7 @@
       field: { name: ui('Какую озвучку показывать первой', 'Яке озвучення показувати першим'), description: ui('Порядок в списке вариантов', 'Порядок у списку варіантів') }
     });
 
-    title(ui('Синяя кнопка', 'Синя кнопка'));
-    api.addParam({
-      component: compId,
-      param: { name: P + 'blue_instant', type: 'trigger', default: true },
-      field: { name: ui('Сразу открывать плеер', 'Одразу відкривати плеєр'), description: ui('Озвучка и источник меняются на панели плеера. Список вариантов — удерживайте синюю кнопку. Выключите, чтобы список открывался, как раньше.', 'Озвучка й джерело змінюються на панелі плеєра. Список варіантів — утримуйте синю кнопку. Вимкніть, щоб список відкривався, як раніше.') }
-    });
+    title(ui('Смотреть сразу', 'Дивитися одразу'));
     api.addParam({
       component: compId,
       param: { name: P + 'magic_on', type: 'trigger', default: true },
@@ -13496,13 +13491,7 @@
           '</div>'
         );
 
-        // 2.12.0: a press starts the film at once; holding the button opens the list of variants
         btn.on('hover:enter click', function () {
-          if (BB.MagicPlay && BB.MagicPlay.instant()) BB.MagicPlay.start(movie, { render: render, origin: btn.find('svg')[0], list: true, inner: true });
-          else openVariants();
-        });
-        btn.on('hover:long', openVariants);
-        function openVariants() {
           // 2.8.5: the card's other buttons tell which source plugins are installed
           if (BB.PluginHarvest && BB.PluginHarvest.setCardContext) {
             try { BB.PluginHarvest.setCardContext(render, movie); } catch (eCtx) {}
@@ -13514,7 +13503,7 @@
             movie: movie,
             page: 1
           });
-        }
+        });
 
         var container = render.find('.full-start-new__buttons').first();
         if (!container || !container.length) container = render.find('.full-start__buttons').first();
@@ -14730,8 +14719,7 @@
  * A variant that gives no link, or whose video does not start, is replaced by the next best one
  * (MAX_TRIES at most). "Back" stops everything; "choose myself" opens the BLUE-BUTTON screen.
  *
- * 2.12.0: the blue button itself starts this (setting blue_instant); the small "Watch now"
- * button next to it does the same (setting magic_on).
+ * It is started only by the small "Watch now" button (setting magic_on); the blue button opens the list.
  * The search goes on while the film plays: PlayerSwitch offers what it finds on the player's panel.
  *
  * Speed: the search starts when the film card opens (prepare), and the link of the best variant is
@@ -15045,7 +15033,7 @@
     BB.PlayerIntro.close();
     backToCard();
     noty(text);
-    if (r.list) openList(r.card); // the blue button always leads somewhere
+    if (r.list) openList(r.card); // nothing started: the list instead of a dead end
   }
 
   function openList(card) {
@@ -15240,7 +15228,7 @@
     var now = activeCard();
     if (now && activity && now.activity !== activity) return;
     clearTimeout(prepT);
-    if (!card || !(flag('blue_instant') || flag('magic_on')) || !flag('magic_prefetch')) return;
+    if (!card || !flag('magic_on') || !flag('magic_prefetch')) return;
     prepT = setTimeout(function () {
       var a = activeCard();
       if (run || !a || (activity && a.activity !== activity) || playerOpened()) return;
@@ -15304,7 +15292,6 @@
   BB.MagicPlay = {
     attach: attach,
     openList: openList,
-    instant: function () { return flag('blue_instant'); },
     start: start,
     cancel: cancel,
     state: function () { return run ? { phase: run.phase, tries: run.tries, target: run.target } : null; }
@@ -15358,7 +15345,7 @@
       } catch (e2) {}
     }
 
-    // 2.12.0: the blue button starts the film at once; voice and source are changed in the player
+    // 2.12.0: the small button starts the film at once; voice and source are changed in the player
     if (!bootState.magic && BB.MagicPlay) {
       try { BB.MagicPlay.attach(); bootState.magic = true; } catch (eMagic) {}
     }
