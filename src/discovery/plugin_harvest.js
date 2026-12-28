@@ -1614,6 +1614,13 @@
     }
   }
 
+  // the hidden window of a found variant is still open (a variant with its own link needs none)
+  function isAlive(item) {
+    var hid = item && item.resolveParams && item.resolveParams.hid;
+    var row = hid && state.rows[hid];
+    return !!(item && item.url) || !!(row && row.el && !(row.win && row.win.dead));
+  }
+
   function firstRunNames() { var r = []; for (var k in state.firstRun) if (Object.prototype.hasOwnProperty.call(state.firstRun, k)) r.push(state.firstRun[k]); return r; }
 
   function report() {
@@ -1642,6 +1649,7 @@
     refreshAdapters: refreshAdapters,
     searchPlugin: searchPlugin,
     play: play,
+    isAlive: isAlive,
     destroyAll: destroyAll,
     isEnabled: isEnabled,
     report: report,

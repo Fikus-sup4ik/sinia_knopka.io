@@ -2,13 +2,15 @@
 
 /*
  * Magic button: which variant to start without asking
- * Strict ES5, no DOM. Order of importance (owner: "лучшая озвучка, самая популярная, и самый
- * популярный источник; качество легко сменить в плеере"):
- *   1. language of the voice (setting lang_pref);
- *   2. kind of the voice: full dubbing > studio voice-over > two voices > one voice > subtitles;
- *   3. popularity of the voice: how many independent sources offer it now + known studios;
- *   4. popularity of the source: a fixed table + what really started on this device;
- *   5. quality only breaks ties (but camera copies and < 480p are pushed down).
+ * Strict ES5, no DOM. Order of importance (owner, 2026-12-27: Ukrainian interface -> Ukrainian voice in
+ * the best quality, FilmUA / UAFilms / Obriy first, then the others; Russian interface -> Russian voice,
+ * also the best quality, at least 1080p):
+ *   1. language of the voice = language of the interface;
+ *   2. quality: 4K > 1080p > unknown > 720p > less;
+ *   3. for a Ukrainian voice: the installed plugins FilmUA, UAFilms and Obriy (less than one step of quality);
+ *   4. kind of the voice: full dubbing > studio voice-over > two voices > one voice;
+ *   5. popularity of the voice and of the source, what really started on this device.
+ * Subtitles, the original voice and camera copies are taken only when there is nothing else.
  * The studio and source tables are an editorial choice, not measured statistics.
  */
 (function (root) {
@@ -80,13 +82,34 @@
   var AVO_RE = /одноголос|авторск|авторськ|любител|аматорськ|(?:^|[^a-z])(?:avo|vo)(?:$|[^a-z])/i;
   var UK_RE = /[іїєґ]|украин|(?:^|[^a-z])(?:ukr|ua)(?:$|[^a-z])|(?:^|[^а-я])укр(?:$|[^а-я])/i;
   // voices of these sources are Ukrainian unless their own name says otherwise
-  var UK_SOURCE_RE = /ashdi|ua\s*kino|uafresh|uaserials?|uaflix|uafilm|kinotron|eneyida|zet\s*video|tortuga|sniplyo/i;
+  var UK_SOURCE_RE = /обрій|obrij|ashdi|ua\s*kino|uafresh|uaserials?|uaflix|uafilm|kinotron|eneyida|zet\s*video|tortuga|sniplyo/i;
   var RU_RE = /рус|русск|(?:^|[^a-z])(?:rus|ru)(?:$|[^a-z])|ы|э|ъ/i;
 
-  var KIND_SCORE = { dub: 150, studio: 130, mvo: 110, unknown: 80, dvo: 70, avo: 20, original: -260, subs: -300 };
+  var KIND_SCORE = { dub: 150, studio: 130, mvo: 110, unknown: 80, dvo: 70, avo: -20, original: -1900, subs: -2000 };
 
   // more than any difference between two normal voices, less than normal voice vs. subtitles / camera copy
-  var LANG_STEP = 320;
+  var LANG_STEP = 900;
+  var CAM_FINE = 2300;
+  var SAME_VOICE = 2600; // a series goes on with its voice: more than two languages
+
+  // installed plugins that come first for a Ukrainian voice: FilmUA, UAFilms, Obriy TV
+  var UA_FIRST = 90;
+  var UA_UNNAMED = 60; // UAFilms does not name the quality; it was 1080p in every film checked
+  var UA_ID_RE = /^harv_(?:lampackinohub|uafilms|obrij|obriy)/i;
+  var UA_NAME_RE = /^\s*(?:film\s*[-_]?ua(?![a-z])|ua\s*[-_]?films|обрій|обрий|obri[jy])/i;
+  // source: an adapter { id, name } or a variant { sourceId, sourceName }
+  function isUaFirst(source) {
+    if (!source) return false;
+    var id = text(source.sourceId || source.id);
+    return /^harv_/.test(id) && (UA_ID_RE.test(id) || UA_NAME_RE.test(text(source.sourceName || source.name)));
+  }
+
+  // The language of the interface decides; English first stays only when it was chosen in the settings
+  function langs() {
+    var set = text(BB.Storage && BB.Storage.get('lang_pref', '')).toLowerCase();
+    if (/^\s*en/.test(set)) return ['en', 'uk', 'ru'];
+    return BB.I18n && BB.I18n.getLang() === 'uk' ? ['uk', 'ru', 'en'] : ['ru', 'uk', 'en'];
+  }
 
   function text(v) { return String(v === undefined || v === null ? '' : v); }
   function isDefaultVoice(v) { return !v || /^(?:default|unknown|озвучка|озвучення|перевод|переклад|плеер|player|не\s+(?:требуется|потрібно|потрібен|указан[ао]?|вказано)|(?:\d{3,4}p|[248]k|hd|full\s*hd|fhd|uhd)(?:\s*hdr)?)$/i.test(v); }
@@ -158,11 +181,13 @@
 
   // the voice the user already watches this title with
   function cardKey(card) { return text(card && card.id) || text(card && (card.title || card.name)); }
-  function rememberVoice(card, item) {
+  // manual: chosen by the person on the player's panel, not by the button
+  function rememberVoice(card, item, manual) {
     var k = cardKey(card), v = voiceInfo(item).key;
     if (!k || !v || !BB.Storage) return;
     var map = readMap('magic_voice');
-    map[k] = { voice: v, at: Date.now() };
+    var was = map[k];
+    map[k] = { voice: v, manual: !!manual || !!(was && was.manual && was.voice === v), at: Date.now() };
     var keys = Object.keys(map);
     if (keys.length > 120) {
       keys.sort(function (a, b) { return map[a].at - map[b].at; });
@@ -170,15 +195,22 @@
     }
     BB.Storage.set('magic_voice', map);
   }
-  function rememberedVoice(card) { var r = readMap('magic_voice')[cardKey(card)]; return r ? r.voice : ''; }
+  // a voice in another language than the interface goes on only if the person chose it
+  function rememberedVoice(card, order) {
+    var r = readMap('magic_voice')[cardKey(card)];
+    if (!r || !r.voice) return '';
+    return r.manual || !order || text(r.voice).split(':')[0] === order[0] ? r.voice : '';
+  }
 
   function qualityScore(rank) {
     rank = Number(rank || 0);
-    if (!rank) return 5;
-    if (rank >= 1080) return 30;
-    if (rank >= 720) return 18;
-    if (rank >= 480) return -25;
-    return -110;
+    if (!rank) return 40;
+    if (rank >= 2160) return 330;
+    if (rank >= 1440) return 230;
+    if (rank >= 1080) return 180;
+    if (rank >= 720) return 0;
+    if (rank >= 480) return -130;
+    return -240;
   }
 
   function isPlayable(it) { return !!(it && (it.url || it.resolveUrl || it.resolveType)); }
@@ -213,11 +245,14 @@
       sc += f.voice.fame;
       sc += Math.min(4, Math.max(0, f.sources - 1)) * 18;
       sc += f.source.fame + historyScore(stats[f.source.key], nowMs);
-      sc += qualityScore(f.item.qualityRank);
+      // VK: uploads of anybody, "4K" in their names proves nothing
+      sc += f.source.key === 'vk' ? Math.min(20, qualityScore(f.item.qualityRank)) : qualityScore(f.item.qualityRank);
       if (f.item.qualities && Object.keys(f.item.qualities).length > 1) sc += 14; // quality menu in the player
       if (f.item.playableVerified) sc += 8;
-      if (f.cam) sc -= 520;
-      if (o.voice && f.voice.key === o.voice) sc += 700; // go on with the voice of the last episode
+      f.first = langs[0] === 'uk' && f.voice.lang === 'uk' && isUaFirst(f.item);
+      if (f.first) sc += UA_FIRST + (Number(f.item.qualityRank || 0) ? 0 : UA_UNNAMED);
+      if (f.cam) sc -= CAM_FINE;
+      if (o.voice && f.voice.key === o.voice) sc += SAME_VOICE; // go on with the voice of the last episode
       f.score = sc;
     }
     infos.sort(function (a, b) {
@@ -227,21 +262,25 @@
     return infos;
   }
 
-  // Start before the whole search ends? 'great' — nothing better can be expected; 'good' — fine to watch
+  /* How good is the best variant found so far (the search may still go on)?
+   *   great — nothing better is worth waiting for;  good — the right language, 1080p or unknown quality;
+   *   fair  — the right language, but less than 1080p, one voice, or not the usual voice of the series;
+   *   other — another language, subtitles, a camera copy */
   function grade(entry, opts) {
-    if (!entry || entry.cam || entry.voice.kind === 'subs' || entry.voice.kind === 'original') return 'weak';
-    var o = opts || {}, langs = o.langs || ['uk', 'ru', 'en'];
-    var q = Number(entry.item.qualityRank || 0);
-    var strong = entry.voice.kind === 'dub' || entry.voice.kind === 'studio' || entry.voice.kind === 'mvo';
-    if (o.voice && entry.voice.key !== o.voice) return 'weak'; // still waiting for the usual voice
-    if (entry.voice.lang === langs[0] && strong && entry.source.fame >= 60 && (q >= 1080 || !q)) return 'great';
-    if (entry.voice.lang === langs[0] && entry.voice.kind !== 'avo' && (q >= 720 || !q)) return 'good';
-    if (langs.indexOf(entry.voice.lang) !== -1 && strong && (q >= 720 || !q)) return 'ok'; // a normal voice in the next language
-    return 'weak';
+    var o = opts || {}, order = o.langs || ['uk', 'ru', 'en'];
+    if (!entry || entry.cam || entry.voice.kind === 'subs' || entry.voice.kind === 'original' && order[0] !== 'en') return 'other';
+    if (o.voice && entry.voice.key === o.voice) return 'great';
+    if (entry.voice.lang !== order[0]) return 'other';
+    if (o.voice) return 'fair'; // still waiting for the usual voice
+    var q = Number(entry.item.qualityRank || 0), kind = entry.voice.kind;
+    if (kind === 'avo' || entry.source.key === 'vk' || q && q < 1080) return 'fair';
+    var strong = kind === 'dub' || kind === 'studio' || kind === 'mvo';
+    if (q >= 1080 && (entry.first || strong && entry.source.fame >= 60)) return 'great';
+    return 'good';
   }
 
   // The link of the best variant may still be unknown while an equal one is ready to play:
-  // same language, same grade, almost the same score -> the ready one, it starts sooner.
+  // same language, same grade, not a lower quality, almost the same score -> the ready one, it starts sooner.
   var READY_GAP = 60;
   function fastest(list, opts) {
     var best = list[0];
@@ -249,6 +288,7 @@
     var g = grade(best, opts);
     for (var i = 1; i < list.length && best.score - list[i].score <= READY_GAP; i++) {
       var e = list[i];
+      if (best.first && !e.first || Number(e.item.qualityRank || 0) < Number(best.item.qualityRank || 0)) continue;
       if (e.item.playableVerified && e.item.url && e.voice.lang === best.voice.lang && grade(e, opts) === g) return e;
     }
     return best;
@@ -328,6 +368,8 @@
   BB.MagicPicker = {
     rank: rank,
     grade: grade,
+    langs: langs,
+    isUaFirst: isUaFirst,
     fastest: fastest,
     voiceInfo: voiceInfo,
     sourceInfo: sourceInfo,

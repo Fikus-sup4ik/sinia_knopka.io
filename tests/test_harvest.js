@@ -65,7 +65,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'expected truthy'); }
 
 console.log('BLUE-BUTTON NEXT ' + BB.VERSION + ' — harvest tests');
 
-test('version is 2.12.2', function () { eq(BB.VERSION, '2.12.2'); });
+test('version is 2.12.3', function () { eq(BB.VERSION, '2.12.3'); });
 
 test('plugin list: only real sources, Online Mod once, UAFresh button plugin added', function () {
   var list = H.listVideoPlugins();

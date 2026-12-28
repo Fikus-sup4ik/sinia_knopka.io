@@ -11,7 +11,9 @@
  *
  * Speed: the search starts when the film card opens (prepare), and the link of the best variant is
  * asked for in advance, so a press usually only opens the player. Installed plugins need hidden
- * windows, so they are never touched in advance: they join after the press, if nothing good is ready.
+ * windows, so they join only after the press, if nothing good is ready. The exception (owner,
+ * 2026-12-27): with the Ukrainian interface FilmUA, UAFilms and Obriy are the first choice and need
+ * 6-10 s, so they are asked as soon as the person stays on the card ("ua" part of the plugins).
  *
  * phase: search -> resolve (link is being asked) -> handoff (Lampa.Player.play was called; an ad or
  *        a dialog of Lampa may come first) -> starting (player open, no picture yet) -> done
@@ -22,10 +24,14 @@
 
   var MAX_TRIES = 5;
   // How long the search must have been running (from the opening of the card, not from the press)
-  // before a variant of this grade is taken. 'great' is taken at once.
-  var TAKE_AFTER_MS = { great: 0, good: 400, ok: 1200, weak: 3000 };
+  // before a variant of this grade is taken (see MagicPicker.grade). 'great' is taken at once.
+  var TAKE_AFTER_MS = { great: 0, good: 3000, fair: 9000, other: 9000 };
+  // ...and how long after the press nothing better is waited for any more
+  var GIVE_UP_MS = { great: 2500, good: 4000, fair: 6000, other: 10000 };
   var PLUGINS_AFTER_MS = 600;  // after the press: installed plugins join if nothing was taken yet
-  var PLUGINS_WAIT_MS = 2500;  // a weak variant waits this long for them
+  var PLUGINS_LATEST_MS = 4000; // the same while the "ua" part is still searching
+  var UA_DELAY_MS = 1500;      // the person stays on the card
+  var UA_LIMIT_MS = 10000;     // longer than that the "ua" part is not waited for
   var PREPARE_DELAY_MS = 60;   // the card is drawn first
   var PREPARED_TTL_MS = 10 * 60000; // links get old
   var PREPARED_MAX = 3;
@@ -33,7 +39,7 @@
   var PROBE_LIMIT_MS = 6000;
   var RESOLVE_LIMIT_MS = 5000;
   var RESOLVE_PLUGIN_MS = 12000;
-  var START_LIMIT_MS = 8000;  // player open but no picture, while there is something else to try
+  var START_LIMIT_MS = 12000; // player open but no picture, while there is something else to try (a slow site needs 6-9 s, the next variant may bring a new ad)
   var HANDOFF_LIMIT_MS = 8000;
   var CONTROLLER = 'bb_magic';
   var run = null;
@@ -66,13 +72,15 @@
     return parts.join('  ·  ');
   }
 
-  // r.session: everything except the installed plugins; r.plugins: only them (may be absent)
-  function sessionsOf(r) { return r.plugins ? [r.session, r.plugins] : [r.session]; }
+  // r.session: everything except the installed plugins; r.ua: FilmUA, UAFilms, Obriy (Ukrainian interface);
+  // r.plugins: the other installed plugins (both may be absent)
+  function sessionsOf(r) { return [r.session, r.ua, r.plugins].filter(function (s) { return !!s; }); }
   function over(s) { return s.isFinished() || s.isCancelled(); }
-  function allOver(r) { return over(r.session) && (r.plugins ? over(r.plugins) : !r.pluginsLeft); }
+  function allOver(r) { return over(r.session) && (!r.ua || over(r.ua)) && (r.plugins ? over(r.plugins) : !r.pluginsLeft); }
+  function uaPending(r) { return !!r.ua && !over(r.ua) && Date.now() - r.uaAt < UA_LIMIT_MS; }
   function itemsOf(r) {
-    var list = r.session.getItems();
-    if (r.plugins) list = list.concat(r.plugins.getItems());
+    var list = [];
+    sessionsOf(r).forEach(function (s) { list = list.concat(s.getItems()); });
     return r.extra ? list.concat(r.extra) : list;
   }
 
@@ -108,29 +116,40 @@
     return BB.MagicPicker.rank(items, r.pickOpts);
   }
 
+  // Take this variant now, or wait for a better one?
+  function enough(r, best, g) {
+    var pressed = Date.now() - r.startedAt;
+    if (pressed >= GIVE_UP_MS[g]) return true;
+    if (g === 'great' && best.first) return true;
+    if (uaPending(r)) return false;
+    if (g === 'other') { if (r.pluginsLeft || (r.plugins && !over(r.plugins))) return false; }
+    else if (r.tries > 0) return true;
+    return Date.now() - r.searchedAt >= TAKE_AFTER_MS[g];
+  }
+
   function decide(r) {
     if (run !== r || r.phase !== 'search') return;
     if (r.first) { var chosen = r.first; r.first = null; launch(r, chosen); return; }
     var best = BB.MagicPicker.fastest(candidates(r), r.pickOpts);
     var pressed = Date.now() - r.startedAt;
-    var searching = Date.now() - r.searchedAt;
-    var g = best ? BB.MagicPicker.grade(best, r.pickOpts) : '';
+    var g = best ? BB.MagicPicker.grade(best, r.pickOpts) : 'other';
     // a series is ready only when the wanted episode is certain
     var sure = !r.serial || !!r.target;
-    var enough = !!best && sure && (r.tries > 0 || searching >= TAKE_AFTER_MS[g]) && !(g === 'weak' && !r.tries && (r.plugins || r.pluginsLeft) && pressed < PLUGINS_WAIT_MS);
-    if (!enough && r.pluginsLeft && (over(r.session) || pressed >= PLUGINS_AFTER_MS)) askPlugins(r);
+    var take = !!best && sure && enough(r, best, g);
+    if (!take && r.pluginsLeft && (uaPending(r) ? pressed >= PLUGINS_LATEST_MS : over(r.session) || pressed >= PLUGINS_AFTER_MS)) askPlugins(r);
     var finished = allOver(r);
     var p = progressOf(r);
-    if (best) BB.PlayerIntro.setPick(describe(best));
+    if (best && g !== 'other') BB.PlayerIntro.setPick(describe(best));
     BB.PlayerIntro.setState(
-      (best ? ui('Выбираю лучшую озвучку', 'Обираю найкраще озвучення') : ui('Ищу фильм в источниках', 'Шукаю в джерелах')) +
+      (!best ? ui('Ищу фильм в источниках', 'Шукаю в джерелах') : g !== 'other' ? ui('Выбираю лучшее качество', 'Обираю найкращу якість')
+        : r.pickOpts.langs[0] === 'uk' ? 'Шукаю українське озвучення' : ui('Ищу русскую озвучку', 'Шукаю озвучення')) +
       (p.total ? '  ·  ' + p.done + ' ' + ui('из', 'з') + ' ' + p.total : ''), p.total ? p.done / p.total * 0.8 : 0.05);
     if (!best) {
       if (finished) fail(r, r.tries ? ui('Ни один вариант не запустился. Попробуйте выбрать вручную.', 'Жоден варіант не запустився. Спробуйте обрати вручну.')
         : ui('Ничего не найдено в источниках.', 'Нічого не знайдено в джерелах.'));
       return;
     }
-    if (finished || enough) launch(r, best);
+    if (finished || take) launch(r, best);
   }
 
   // ----------------------------------------------------------------------------------- launch
@@ -258,6 +277,9 @@
       try { a = L().Activity.active(); } catch (e) {}
       if (a && a.component === BB.COMPONENT_ID) return; // that screen cleans up itself
       try { BB.PluginHarvest.destroyAll(); } catch (e2) {}
+      ahead.forEach(dropUa); // its windows are closed
+      var here = activeCard(), c = here && cardOf(here.activity);
+      if (c) prepareSoon(c, here.activity);
     }, 4000);
   }
 
@@ -345,7 +367,13 @@
     r.tries = 0;
     r.phase = 'search';
     r.attempt = null;
-    r.pluginsLeft = hasPlugins(ready.session.query);
+    r.split = wantsUa();
+    r.pluginsLeft = hasPlugins(ready.session.query, r.split ? isOther : null);
+    if (r.split && !o.first) {
+      if (!usableUa(ready) && hasPlugins(ready.session.query, BB.MagicPicker.isUaFirst)) askUa(ready);
+      r.ua = ready.ua;
+      r.uaAt = ready.uaAt;
+    }
     r.list = !!o.list;
     r.inner = !!o.inner;
     r.icon = o.origin && o.origin.jquery ? o.origin[0] : o.origin;
@@ -362,6 +390,7 @@
     takeControl(r);
     BB.PlayerIntro.setState(ui('Ищу фильм в источниках', 'Шукаю в джерелах'), 0.03);
     follow(r, r.session);
+    if (r.ua) follow(r, r.ua);
     // the first frame of the animation goes before the heavy start of the player
     setTimeout(function () {
       if (run !== r) return;
@@ -387,18 +416,19 @@
   }
 
   // --------------------------------------------------------------------- ready before the press
-  var ahead = []; // [{ key, card, session, at, asked, links }], newest last
+  var ahead = []; // [{ key, card, session, at, asked, links, ua, uaAt }], newest last
 
   function choice(card, session, dead) {
     var r = {
-      card: card, session: session, plugins: null, pluginsLeft: false, serial: !!session.query.isSerial,
+      card: card, session: session, ua: null, uaAt: 0, plugins: null, pluginsLeft: false, serial: !!session.query.isSerial,
       tried: {}, target: null, fromCard: !!(card.seasons instanceof Array && card.seasons.length)
     };
     r.progress = progressReader(card, session.query);
     r.pickOpts = {
-      langs: BB.QualitySorter.parseLangPrefs(), stats: BB.MagicPicker.stats(), tried: r.tried,
-      title: card.title || card.name || '', voice: r.serial ? BB.MagicPicker.rememberedVoice(card) : ''
+      langs: BB.MagicPicker.langs(), stats: BB.MagicPicker.stats(), tried: r.tried,
+      title: card.title || card.name || '', voice: ''
     };
+    if (r.serial) r.pickOpts.voice = BB.MagicPicker.rememberedVoice(card, r.pickOpts.langs);
     for (var id in dead || {}) r.tried[id] = 1;
     return r;
   }
@@ -415,6 +445,7 @@
 
   function drop(p) {
     if (run && run.session === p.session) return;
+    dropUa(p);
     if (!over(p.session)) p.session.cancel();
     var i = ahead.indexOf(p);
     if (i !== -1) ahead.splice(i, 1);
@@ -422,11 +453,15 @@
 
   // The search of this film: the running or finished one, or a new one
   function prepared(card) {
-    var key = keyOf(card);
-    ahead.slice().forEach(function (p) { if (p.key === key ? !usable(p) : !p.session.isFinished()) drop(p); });
+    var key = keyOf(card), ua = null, uaAt = 0;
+    ahead.slice().forEach(function (p) {
+      if (p.key === key ? usable(p) : p.session.isFinished()) return;
+      if (p.key === key && usableUa(p)) { ua = p.ua; uaAt = p.uaAt; p.ua = null; } // only the other part is repeated
+      drop(p);
+    });
     for (var i = 0; i < ahead.length; i++) if (ahead[i].key === key) return ahead[i];
     while (ahead.length >= PREPARED_MAX) drop(ahead[0]);
-    var p = { key: key, card: card, session: BB.SearchEngine.createSession(card, { only: 'net' }), at: Date.now(), asked: {}, dead: {}, links: 0 };
+    var p = { key: key, card: card, session: BB.SearchEngine.createSession(card, { only: 'net' }), at: Date.now(), asked: {}, dead: {}, links: 0, ua: ua, uaAt: uaAt };
     ahead.push(p);
     var t = null;
     function soon() { if (!t) t = setTimeout(function () { t = null; askLink(p); }, 100); }
@@ -440,6 +475,7 @@
   function askLink(p) {
     if (run || p.links >= LINKS_AHEAD || ahead.indexOf(p) === -1 || (p.session.isCancelled() && !usable(p))) return;
     var r = choice(p.card, p.session, p.dead);
+    if (p.ua) r.ua = p.ua;
     var best = candidates(r)[0];
     if (!best || (r.serial && !r.target)) return;
     var g = BB.MagicPicker.grade(best, r.pickOpts), it = best.item;
@@ -485,16 +521,40 @@
     setTimeout(function () { warmed[m[0]] = 0; if (l.parentNode) l.parentNode.removeChild(l); }, 60000);
   }
 
-  function hasPlugins(query) {
+  function hasPlugins(query, test) {
     if (!BB.PluginHarvest) return false;
     try {
       BB.PluginHarvest.refreshAdapters();
-      return BB.SourceManager.getEnabledAdapters(query).some(function (a) { return /^harv_/.test(String(a.id)); });
+      return BB.SourceManager.getEnabledAdapters(query).some(function (a) { return /^harv_/.test(String(a.id)) && (!test || test(a)); });
     } catch (e) { return false; }
   }
+  function isOther(a) { return !BB.MagicPicker.isUaFirst(a); }
+
+  // ---- FilmUA, UAFilms, Obriy: the first choice of the Ukrainian interface
+  function wantsUa() { return BB.MagicPicker.langs()[0] === 'uk'; }
+  function usableUa(p) {
+    var s = p.ua;
+    if (!s || s.isCancelled() || Date.now() - p.uaAt > PREPARED_TTL_MS) return false;
+    var items = s.getItems();
+    return !s.isFinished() || !items.length || items.some(BB.PluginHarvest.isAlive);
+  }
+  function dropUa(p) {
+    var s = p.ua;
+    if (!s || (run && run.ua === s)) return;
+    if (!over(s)) s.cancel();
+    p.ua = null;
+  }
+  function askUa(p) {
+    ahead.forEach(dropUa); // one card at a time: a new search closes the windows of the old one
+    clearTimeout(cleanT);
+    p.ua = BB.SearchEngine.createSession(p.card, { only: 'plugins', part: { name: 'ua', test: BB.MagicPicker.isUaFirst } });
+    p.uaAt = Date.now();
+    p.ua.start();
+  }
+
   function askPlugins(r) {
     r.pluginsLeft = false;
-    r.plugins = BB.SearchEngine.createSession(r.card, { only: 'plugins' });
+    r.plugins = BB.SearchEngine.createSession(r.card, { only: 'plugins', part: r.split ? { name: 'other', test: isOther } : null, keepWindows: !!r.ua });
     follow(r, r.plugins);
     r.plugins.start();
   }
@@ -509,25 +569,40 @@
     for (var i = cards.length - 1; i >= 0; i--) if (cards[i].activity === activity) return cards[i].card;
     return null;
   }
-  var prepT = null;
+  var prepT = null, uaT = null;
   function prepareSoon(card, activity) {
     // a card left behind may finish loading late: it must not stop the search of the card on the screen
     var now = activeCard();
     if (now && activity && now.activity !== activity) return;
     clearTimeout(prepT);
+    clearTimeout(uaT);
     if (!card || !flag('magic_on') || !flag('magic_prefetch')) return;
-    prepT = setTimeout(function () {
+    function here() {
       var a = activeCard();
-      if (run || !a || (activity && a.activity !== activity) || playerOpened()) return;
+      return !run && !!a && (!activity || a.activity === activity) && !playerOpened();
+    }
+    prepT = setTimeout(function () {
+      if (!here()) return;
       try { askLink(prepared(card)); } catch (e) {}
     }, PREPARE_DELAY_MS);
+    if (wantsUa()) uaT = setTimeout(function () {
+      if (!here()) return;
+      try {
+        var p = prepared(card);
+        if (!usableUa(p) && hasPlugins(p.session.query, BB.MagicPicker.isUaFirst)) askUa(p);
+      } catch (e) {}
+    }, UA_DELAY_MS);
   }
   // Another screen: an unfinished search in advance stops, its sources are free for that screen
   function onActivity(e) {
     if (!e || e.type !== 'start' || run) return;
     clearTimeout(prepT);
-    ahead.slice().forEach(function (p) { if (!p.session.isFinished()) drop(p); });
+    clearTimeout(uaT);
     var c = e.component === 'full' && e.object && cardOf(e.object.activity);
+    ahead.slice().forEach(function (p) {
+      if (p.ua && !(c && p.key === keyOf(c))) { dropUa(p); cleanLater(); }
+      if (!p.session.isFinished()) drop(p);
+    });
     if (c) prepareSoon(c, e.object.activity);
   }
 

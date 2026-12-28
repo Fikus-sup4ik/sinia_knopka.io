@@ -1,6 +1,6 @@
 /*
  * ============================================================================
- * BLUE-BUTTON NEXT 2.12.2 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
+ * BLUE-BUTTON NEXT 2.12.3 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
  * ============================================================================
  * Strict ES5 single-file bundle (47 modules). The src/ tree is not in this repository:
  * modules are replaced in place with tools/build.js (see CHANGELOG.md).
@@ -29,9 +29,9 @@
   'use strict';
   var BB = root.BB8 = root.BB8 || {};
 
-  BB.VERSION = '2.12.2';
+  BB.VERSION = '2.12.3';
   BB.EDITION = 'FULL';
-  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.12.2';
+  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.12.3';
   // IDs stay unchanged so saved settings, enabled-source maps and tokens survive the upgrade.
   BB.PLUGIN_ID = 'blue_button_next_v2_full';
   BB.COMPONENT_ID = 'blue_button_next_v2_aggregator';
@@ -3982,8 +3982,11 @@
     var launchedInSession = {};
     // 2.10.0 (for magic_button.js): only 'net' = without the hidden windows of installed plugins, 'plugins' = only them.
     // Such a part never replaces the full search of the BLUE-BUTTON screen and is never cached as if complete.
+    // 2.12.3: opts.part { name, test(adapter) } = only a part of them; opts.keepWindows = the hidden windows
+    // of the other part stay open.
     var only = opts.only || '';
-    var cacheKey = BB.CacheManager ? BB.CacheManager.buildKey(query) + (only ? '|' + only : '') : '';
+    var part = opts.part || null;
+    var cacheKey = BB.CacheManager ? BB.CacheManager.buildKey(query) + (only ? '|' + only : '') + (part ? '|' + part.name : '') : '';
     var bus = BB.createEventBus();
     var cancelToken = new BB.Http.CancelToken();
     var allRawItems = [];
@@ -4023,7 +4026,7 @@
     function startNow() {
       // 2.7.0: hidden windows of the previous search are closed, installed video plugins re-listed
       if (BB.PluginHarvest && only !== 'net') {
-        try { BB.PluginHarvest.destroyAll(); BB.PluginHarvest.refreshAdapters(); } catch (eH) {}
+        try { if (!opts.keepWindows) BB.PluginHarvest.destroyAll(); BB.PluginHarvest.refreshAdapters(); } catch (eH) {}
       }
       // 1. Return valid cached results immediately unless forceRefresh is set
       if (!opts.forceRefresh && BB.CacheManager && only !== 'plugins') {
@@ -4060,6 +4063,7 @@
       var allRegistered = BB.SourceManager.list();
       var enabled = BB.SourceManager.getEnabledAdapters(query);
       if (only) enabled = enabled.filter(function (a) { return /^harv_/.test(String(a.id)) === (only === 'plugins'); });
+      if (part) enabled = enabled.filter(part.test);
 
       // Prioritize 4K-capable sources first in queue while still running all enabled sources
       enabled.sort(function (a, b) {
@@ -9851,6 +9855,13 @@
     }
   }
 
+  // the hidden window of a found variant is still open (a variant with its own link needs none)
+  function isAlive(item) {
+    var hid = item && item.resolveParams && item.resolveParams.hid;
+    var row = hid && state.rows[hid];
+    return !!(item && item.url) || !!(row && row.el && !(row.win && row.win.dead));
+  }
+
   function firstRunNames() { var r = []; for (var k in state.firstRun) if (Object.prototype.hasOwnProperty.call(state.firstRun, k)) r.push(state.firstRun[k]); return r; }
 
   function report() {
@@ -9879,6 +9890,7 @@
     refreshAdapters: refreshAdapters,
     searchPlugin: searchPlugin,
     play: play,
+    isAlive: isAlive,
     destroyAll: destroyAll,
     isEnabled: isEnabled,
     report: report,
@@ -13700,13 +13712,15 @@
 
 /*
  * Magic button: which variant to start without asking
- * Strict ES5, no DOM. Order of importance (owner: "лучшая озвучка, самая популярная, и самый
- * популярный источник; качество легко сменить в плеере"):
- *   1. language of the voice (setting lang_pref);
- *   2. kind of the voice: full dubbing > studio voice-over > two voices > one voice > subtitles;
- *   3. popularity of the voice: how many independent sources offer it now + known studios;
- *   4. popularity of the source: a fixed table + what really started on this device;
- *   5. quality only breaks ties (but camera copies and < 480p are pushed down).
+ * Strict ES5, no DOM. Order of importance (owner, 2026-12-27: Ukrainian interface -> Ukrainian voice in
+ * the best quality, FilmUA / UAFilms / Obriy first, then the others; Russian interface -> Russian voice,
+ * also the best quality, at least 1080p):
+ *   1. language of the voice = language of the interface;
+ *   2. quality: 4K > 1080p > unknown > 720p > less;
+ *   3. for a Ukrainian voice: the installed plugins FilmUA, UAFilms and Obriy (less than one step of quality);
+ *   4. kind of the voice: full dubbing > studio voice-over > two voices > one voice;
+ *   5. popularity of the voice and of the source, what really started on this device.
+ * Subtitles, the original voice and camera copies are taken only when there is nothing else.
  * The studio and source tables are an editorial choice, not measured statistics.
  */
 (function (root) {
@@ -13778,13 +13792,34 @@
   var AVO_RE = /одноголос|авторск|авторськ|любител|аматорськ|(?:^|[^a-z])(?:avo|vo)(?:$|[^a-z])/i;
   var UK_RE = /[іїєґ]|украин|(?:^|[^a-z])(?:ukr|ua)(?:$|[^a-z])|(?:^|[^а-я])укр(?:$|[^а-я])/i;
   // voices of these sources are Ukrainian unless their own name says otherwise
-  var UK_SOURCE_RE = /ashdi|ua\s*kino|uafresh|uaserials?|uaflix|uafilm|kinotron|eneyida|zet\s*video|tortuga|sniplyo/i;
+  var UK_SOURCE_RE = /обрій|obrij|ashdi|ua\s*kino|uafresh|uaserials?|uaflix|uafilm|kinotron|eneyida|zet\s*video|tortuga|sniplyo/i;
   var RU_RE = /рус|русск|(?:^|[^a-z])(?:rus|ru)(?:$|[^a-z])|ы|э|ъ/i;
 
-  var KIND_SCORE = { dub: 150, studio: 130, mvo: 110, unknown: 80, dvo: 70, avo: 20, original: -260, subs: -300 };
+  var KIND_SCORE = { dub: 150, studio: 130, mvo: 110, unknown: 80, dvo: 70, avo: -20, original: -1900, subs: -2000 };
 
   // more than any difference between two normal voices, less than normal voice vs. subtitles / camera copy
-  var LANG_STEP = 320;
+  var LANG_STEP = 900;
+  var CAM_FINE = 2300;
+  var SAME_VOICE = 2600; // a series goes on with its voice: more than two languages
+
+  // installed plugins that come first for a Ukrainian voice: FilmUA, UAFilms, Obriy TV
+  var UA_FIRST = 90;
+  var UA_UNNAMED = 60; // UAFilms does not name the quality; it was 1080p in every film checked
+  var UA_ID_RE = /^harv_(?:lampackinohub|uafilms|obrij|obriy)/i;
+  var UA_NAME_RE = /^\s*(?:film\s*[-_]?ua(?![a-z])|ua\s*[-_]?films|обрій|обрий|obri[jy])/i;
+  // source: an adapter { id, name } or a variant { sourceId, sourceName }
+  function isUaFirst(source) {
+    if (!source) return false;
+    var id = text(source.sourceId || source.id);
+    return /^harv_/.test(id) && (UA_ID_RE.test(id) || UA_NAME_RE.test(text(source.sourceName || source.name)));
+  }
+
+  // The language of the interface decides; English first stays only when it was chosen in the settings
+  function langs() {
+    var set = text(BB.Storage && BB.Storage.get('lang_pref', '')).toLowerCase();
+    if (/^\s*en/.test(set)) return ['en', 'uk', 'ru'];
+    return BB.I18n && BB.I18n.getLang() === 'uk' ? ['uk', 'ru', 'en'] : ['ru', 'uk', 'en'];
+  }
 
   function text(v) { return String(v === undefined || v === null ? '' : v); }
   function isDefaultVoice(v) { return !v || /^(?:default|unknown|озвучка|озвучення|перевод|переклад|плеер|player|не\s+(?:требуется|потрібно|потрібен|указан[ао]?|вказано)|(?:\d{3,4}p|[248]k|hd|full\s*hd|fhd|uhd)(?:\s*hdr)?)$/i.test(v); }
@@ -13856,11 +13891,13 @@
 
   // the voice the user already watches this title with
   function cardKey(card) { return text(card && card.id) || text(card && (card.title || card.name)); }
-  function rememberVoice(card, item) {
+  // manual: chosen by the person on the player's panel, not by the button
+  function rememberVoice(card, item, manual) {
     var k = cardKey(card), v = voiceInfo(item).key;
     if (!k || !v || !BB.Storage) return;
     var map = readMap('magic_voice');
-    map[k] = { voice: v, at: Date.now() };
+    var was = map[k];
+    map[k] = { voice: v, manual: !!manual || !!(was && was.manual && was.voice === v), at: Date.now() };
     var keys = Object.keys(map);
     if (keys.length > 120) {
       keys.sort(function (a, b) { return map[a].at - map[b].at; });
@@ -13868,15 +13905,22 @@
     }
     BB.Storage.set('magic_voice', map);
   }
-  function rememberedVoice(card) { var r = readMap('magic_voice')[cardKey(card)]; return r ? r.voice : ''; }
+  // a voice in another language than the interface goes on only if the person chose it
+  function rememberedVoice(card, order) {
+    var r = readMap('magic_voice')[cardKey(card)];
+    if (!r || !r.voice) return '';
+    return r.manual || !order || text(r.voice).split(':')[0] === order[0] ? r.voice : '';
+  }
 
   function qualityScore(rank) {
     rank = Number(rank || 0);
-    if (!rank) return 5;
-    if (rank >= 1080) return 30;
-    if (rank >= 720) return 18;
-    if (rank >= 480) return -25;
-    return -110;
+    if (!rank) return 40;
+    if (rank >= 2160) return 330;
+    if (rank >= 1440) return 230;
+    if (rank >= 1080) return 180;
+    if (rank >= 720) return 0;
+    if (rank >= 480) return -130;
+    return -240;
   }
 
   function isPlayable(it) { return !!(it && (it.url || it.resolveUrl || it.resolveType)); }
@@ -13911,11 +13955,14 @@
       sc += f.voice.fame;
       sc += Math.min(4, Math.max(0, f.sources - 1)) * 18;
       sc += f.source.fame + historyScore(stats[f.source.key], nowMs);
-      sc += qualityScore(f.item.qualityRank);
+      // VK: uploads of anybody, "4K" in their names proves nothing
+      sc += f.source.key === 'vk' ? Math.min(20, qualityScore(f.item.qualityRank)) : qualityScore(f.item.qualityRank);
       if (f.item.qualities && Object.keys(f.item.qualities).length > 1) sc += 14; // quality menu in the player
       if (f.item.playableVerified) sc += 8;
-      if (f.cam) sc -= 520;
-      if (o.voice && f.voice.key === o.voice) sc += 700; // go on with the voice of the last episode
+      f.first = langs[0] === 'uk' && f.voice.lang === 'uk' && isUaFirst(f.item);
+      if (f.first) sc += UA_FIRST + (Number(f.item.qualityRank || 0) ? 0 : UA_UNNAMED);
+      if (f.cam) sc -= CAM_FINE;
+      if (o.voice && f.voice.key === o.voice) sc += SAME_VOICE; // go on with the voice of the last episode
       f.score = sc;
     }
     infos.sort(function (a, b) {
@@ -13925,21 +13972,25 @@
     return infos;
   }
 
-  // Start before the whole search ends? 'great' — nothing better can be expected; 'good' — fine to watch
+  /* How good is the best variant found so far (the search may still go on)?
+   *   great — nothing better is worth waiting for;  good — the right language, 1080p or unknown quality;
+   *   fair  — the right language, but less than 1080p, one voice, or not the usual voice of the series;
+   *   other — another language, subtitles, a camera copy */
   function grade(entry, opts) {
-    if (!entry || entry.cam || entry.voice.kind === 'subs' || entry.voice.kind === 'original') return 'weak';
-    var o = opts || {}, langs = o.langs || ['uk', 'ru', 'en'];
-    var q = Number(entry.item.qualityRank || 0);
-    var strong = entry.voice.kind === 'dub' || entry.voice.kind === 'studio' || entry.voice.kind === 'mvo';
-    if (o.voice && entry.voice.key !== o.voice) return 'weak'; // still waiting for the usual voice
-    if (entry.voice.lang === langs[0] && strong && entry.source.fame >= 60 && (q >= 1080 || !q)) return 'great';
-    if (entry.voice.lang === langs[0] && entry.voice.kind !== 'avo' && (q >= 720 || !q)) return 'good';
-    if (langs.indexOf(entry.voice.lang) !== -1 && strong && (q >= 720 || !q)) return 'ok'; // a normal voice in the next language
-    return 'weak';
+    var o = opts || {}, order = o.langs || ['uk', 'ru', 'en'];
+    if (!entry || entry.cam || entry.voice.kind === 'subs' || entry.voice.kind === 'original' && order[0] !== 'en') return 'other';
+    if (o.voice && entry.voice.key === o.voice) return 'great';
+    if (entry.voice.lang !== order[0]) return 'other';
+    if (o.voice) return 'fair'; // still waiting for the usual voice
+    var q = Number(entry.item.qualityRank || 0), kind = entry.voice.kind;
+    if (kind === 'avo' || entry.source.key === 'vk' || q && q < 1080) return 'fair';
+    var strong = kind === 'dub' || kind === 'studio' || kind === 'mvo';
+    if (q >= 1080 && (entry.first || strong && entry.source.fame >= 60)) return 'great';
+    return 'good';
   }
 
   // The link of the best variant may still be unknown while an equal one is ready to play:
-  // same language, same grade, almost the same score -> the ready one, it starts sooner.
+  // same language, same grade, not a lower quality, almost the same score -> the ready one, it starts sooner.
   var READY_GAP = 60;
   function fastest(list, opts) {
     var best = list[0];
@@ -13947,6 +13998,7 @@
     var g = grade(best, opts);
     for (var i = 1; i < list.length && best.score - list[i].score <= READY_GAP; i++) {
       var e = list[i];
+      if (best.first && !e.first || Number(e.item.qualityRank || 0) < Number(best.item.qualityRank || 0)) continue;
       if (e.item.playableVerified && e.item.url && e.voice.lang === best.voice.lang && grade(e, opts) === g) return e;
     }
     return best;
@@ -14026,6 +14078,8 @@
   BB.MagicPicker = {
     rank: rank,
     grade: grade,
+    langs: langs,
+    isUaFirst: isUaFirst,
     fastest: fastest,
     voiceInfo: voiceInfo,
     sourceInfo: sourceInfo,
@@ -14454,7 +14508,7 @@
     var all = c.all() || [], list = [], seen = {}, i;
     for (i = 0; i < all.length; i++) if (all[i] && !seen[all[i].id] && sameEpisode(all[i], c.item)) { seen[all[i].id] = 1; list.push(all[i]); }
     if (!seen[c.item.id]) list.push(c.item);
-    return BB.MagicPicker.rank(list, { langs: BB.QualitySorter.parseLangPrefs(), stats: BB.MagicPicker.stats(), title: c.query && c.query.title || '' });
+    return BB.MagicPicker.rank(list, { langs: BB.MagicPicker.langs(), stats: BB.MagicPicker.stats(), title: c.query && c.query.title || '' });
   }
   function sourceName(it) { return String(it.sourceName || it.sourceId || '').replace(/\s*\((?:плагин|установлен)\)\s*$/i, ''); }
   function voiceId(v) { return v.key || v.lang + ':?'; }
@@ -14625,7 +14679,7 @@
       } catch (e) {}
     }, 700);
     BB.MagicPicker.remember(ch.item, true);
-    if (ctx && ctx.query && ctx.query.rawCard) BB.MagicPicker.rememberVoice(ctx.query.rawCard, ch.item);
+    if (ctx && ctx.query && ctx.query.rawCard) BB.MagicPicker.rememberVoice(ctx.query.rawCard, ch.item, true);
   }
 
   function failed() {
@@ -14724,7 +14778,9 @@
  *
  * Speed: the search starts when the film card opens (prepare), and the link of the best variant is
  * asked for in advance, so a press usually only opens the player. Installed plugins need hidden
- * windows, so they are never touched in advance: they join after the press, if nothing good is ready.
+ * windows, so they join only after the press, if nothing good is ready. The exception (owner,
+ * 2026-12-27): with the Ukrainian interface FilmUA, UAFilms and Obriy are the first choice and need
+ * 6-10 s, so they are asked as soon as the person stays on the card ("ua" part of the plugins).
  *
  * phase: search -> resolve (link is being asked) -> handoff (Lampa.Player.play was called; an ad or
  *        a dialog of Lampa may come first) -> starting (player open, no picture yet) -> done
@@ -14735,10 +14791,14 @@
 
   var MAX_TRIES = 5;
   // How long the search must have been running (from the opening of the card, not from the press)
-  // before a variant of this grade is taken. 'great' is taken at once.
-  var TAKE_AFTER_MS = { great: 0, good: 400, ok: 1200, weak: 3000 };
+  // before a variant of this grade is taken (see MagicPicker.grade). 'great' is taken at once.
+  var TAKE_AFTER_MS = { great: 0, good: 3000, fair: 9000, other: 9000 };
+  // ...and how long after the press nothing better is waited for any more
+  var GIVE_UP_MS = { great: 2500, good: 4000, fair: 6000, other: 10000 };
   var PLUGINS_AFTER_MS = 600;  // after the press: installed plugins join if nothing was taken yet
-  var PLUGINS_WAIT_MS = 2500;  // a weak variant waits this long for them
+  var PLUGINS_LATEST_MS = 4000; // the same while the "ua" part is still searching
+  var UA_DELAY_MS = 1500;      // the person stays on the card
+  var UA_LIMIT_MS = 10000;     // longer than that the "ua" part is not waited for
   var PREPARE_DELAY_MS = 60;   // the card is drawn first
   var PREPARED_TTL_MS = 10 * 60000; // links get old
   var PREPARED_MAX = 3;
@@ -14746,7 +14806,7 @@
   var PROBE_LIMIT_MS = 6000;
   var RESOLVE_LIMIT_MS = 5000;
   var RESOLVE_PLUGIN_MS = 12000;
-  var START_LIMIT_MS = 8000;  // player open but no picture, while there is something else to try
+  var START_LIMIT_MS = 12000; // player open but no picture, while there is something else to try (a slow site needs 6-9 s, the next variant may bring a new ad)
   var HANDOFF_LIMIT_MS = 8000;
   var CONTROLLER = 'bb_magic';
   var run = null;
@@ -14779,13 +14839,15 @@
     return parts.join('  ·  ');
   }
 
-  // r.session: everything except the installed plugins; r.plugins: only them (may be absent)
-  function sessionsOf(r) { return r.plugins ? [r.session, r.plugins] : [r.session]; }
+  // r.session: everything except the installed plugins; r.ua: FilmUA, UAFilms, Obriy (Ukrainian interface);
+  // r.plugins: the other installed plugins (both may be absent)
+  function sessionsOf(r) { return [r.session, r.ua, r.plugins].filter(function (s) { return !!s; }); }
   function over(s) { return s.isFinished() || s.isCancelled(); }
-  function allOver(r) { return over(r.session) && (r.plugins ? over(r.plugins) : !r.pluginsLeft); }
+  function allOver(r) { return over(r.session) && (!r.ua || over(r.ua)) && (r.plugins ? over(r.plugins) : !r.pluginsLeft); }
+  function uaPending(r) { return !!r.ua && !over(r.ua) && Date.now() - r.uaAt < UA_LIMIT_MS; }
   function itemsOf(r) {
-    var list = r.session.getItems();
-    if (r.plugins) list = list.concat(r.plugins.getItems());
+    var list = [];
+    sessionsOf(r).forEach(function (s) { list = list.concat(s.getItems()); });
     return r.extra ? list.concat(r.extra) : list;
   }
 
@@ -14821,29 +14883,40 @@
     return BB.MagicPicker.rank(items, r.pickOpts);
   }
 
+  // Take this variant now, or wait for a better one?
+  function enough(r, best, g) {
+    var pressed = Date.now() - r.startedAt;
+    if (pressed >= GIVE_UP_MS[g]) return true;
+    if (g === 'great' && best.first) return true;
+    if (uaPending(r)) return false;
+    if (g === 'other') { if (r.pluginsLeft || (r.plugins && !over(r.plugins))) return false; }
+    else if (r.tries > 0) return true;
+    return Date.now() - r.searchedAt >= TAKE_AFTER_MS[g];
+  }
+
   function decide(r) {
     if (run !== r || r.phase !== 'search') return;
     if (r.first) { var chosen = r.first; r.first = null; launch(r, chosen); return; }
     var best = BB.MagicPicker.fastest(candidates(r), r.pickOpts);
     var pressed = Date.now() - r.startedAt;
-    var searching = Date.now() - r.searchedAt;
-    var g = best ? BB.MagicPicker.grade(best, r.pickOpts) : '';
+    var g = best ? BB.MagicPicker.grade(best, r.pickOpts) : 'other';
     // a series is ready only when the wanted episode is certain
     var sure = !r.serial || !!r.target;
-    var enough = !!best && sure && (r.tries > 0 || searching >= TAKE_AFTER_MS[g]) && !(g === 'weak' && !r.tries && (r.plugins || r.pluginsLeft) && pressed < PLUGINS_WAIT_MS);
-    if (!enough && r.pluginsLeft && (over(r.session) || pressed >= PLUGINS_AFTER_MS)) askPlugins(r);
+    var take = !!best && sure && enough(r, best, g);
+    if (!take && r.pluginsLeft && (uaPending(r) ? pressed >= PLUGINS_LATEST_MS : over(r.session) || pressed >= PLUGINS_AFTER_MS)) askPlugins(r);
     var finished = allOver(r);
     var p = progressOf(r);
-    if (best) BB.PlayerIntro.setPick(describe(best));
+    if (best && g !== 'other') BB.PlayerIntro.setPick(describe(best));
     BB.PlayerIntro.setState(
-      (best ? ui('Выбираю лучшую озвучку', 'Обираю найкраще озвучення') : ui('Ищу фильм в источниках', 'Шукаю в джерелах')) +
+      (!best ? ui('Ищу фильм в источниках', 'Шукаю в джерелах') : g !== 'other' ? ui('Выбираю лучшее качество', 'Обираю найкращу якість')
+        : r.pickOpts.langs[0] === 'uk' ? 'Шукаю українське озвучення' : ui('Ищу русскую озвучку', 'Шукаю озвучення')) +
       (p.total ? '  ·  ' + p.done + ' ' + ui('из', 'з') + ' ' + p.total : ''), p.total ? p.done / p.total * 0.8 : 0.05);
     if (!best) {
       if (finished) fail(r, r.tries ? ui('Ни один вариант не запустился. Попробуйте выбрать вручную.', 'Жоден варіант не запустився. Спробуйте обрати вручну.')
         : ui('Ничего не найдено в источниках.', 'Нічого не знайдено в джерелах.'));
       return;
     }
-    if (finished || enough) launch(r, best);
+    if (finished || take) launch(r, best);
   }
 
   // ----------------------------------------------------------------------------------- launch
@@ -14971,6 +15044,9 @@
       try { a = L().Activity.active(); } catch (e) {}
       if (a && a.component === BB.COMPONENT_ID) return; // that screen cleans up itself
       try { BB.PluginHarvest.destroyAll(); } catch (e2) {}
+      ahead.forEach(dropUa); // its windows are closed
+      var here = activeCard(), c = here && cardOf(here.activity);
+      if (c) prepareSoon(c, here.activity);
     }, 4000);
   }
 
@@ -15058,7 +15134,13 @@
     r.tries = 0;
     r.phase = 'search';
     r.attempt = null;
-    r.pluginsLeft = hasPlugins(ready.session.query);
+    r.split = wantsUa();
+    r.pluginsLeft = hasPlugins(ready.session.query, r.split ? isOther : null);
+    if (r.split && !o.first) {
+      if (!usableUa(ready) && hasPlugins(ready.session.query, BB.MagicPicker.isUaFirst)) askUa(ready);
+      r.ua = ready.ua;
+      r.uaAt = ready.uaAt;
+    }
     r.list = !!o.list;
     r.inner = !!o.inner;
     r.icon = o.origin && o.origin.jquery ? o.origin[0] : o.origin;
@@ -15075,6 +15157,7 @@
     takeControl(r);
     BB.PlayerIntro.setState(ui('Ищу фильм в источниках', 'Шукаю в джерелах'), 0.03);
     follow(r, r.session);
+    if (r.ua) follow(r, r.ua);
     // the first frame of the animation goes before the heavy start of the player
     setTimeout(function () {
       if (run !== r) return;
@@ -15100,18 +15183,19 @@
   }
 
   // --------------------------------------------------------------------- ready before the press
-  var ahead = []; // [{ key, card, session, at, asked, links }], newest last
+  var ahead = []; // [{ key, card, session, at, asked, links, ua, uaAt }], newest last
 
   function choice(card, session, dead) {
     var r = {
-      card: card, session: session, plugins: null, pluginsLeft: false, serial: !!session.query.isSerial,
+      card: card, session: session, ua: null, uaAt: 0, plugins: null, pluginsLeft: false, serial: !!session.query.isSerial,
       tried: {}, target: null, fromCard: !!(card.seasons instanceof Array && card.seasons.length)
     };
     r.progress = progressReader(card, session.query);
     r.pickOpts = {
-      langs: BB.QualitySorter.parseLangPrefs(), stats: BB.MagicPicker.stats(), tried: r.tried,
-      title: card.title || card.name || '', voice: r.serial ? BB.MagicPicker.rememberedVoice(card) : ''
+      langs: BB.MagicPicker.langs(), stats: BB.MagicPicker.stats(), tried: r.tried,
+      title: card.title || card.name || '', voice: ''
     };
+    if (r.serial) r.pickOpts.voice = BB.MagicPicker.rememberedVoice(card, r.pickOpts.langs);
     for (var id in dead || {}) r.tried[id] = 1;
     return r;
   }
@@ -15128,6 +15212,7 @@
 
   function drop(p) {
     if (run && run.session === p.session) return;
+    dropUa(p);
     if (!over(p.session)) p.session.cancel();
     var i = ahead.indexOf(p);
     if (i !== -1) ahead.splice(i, 1);
@@ -15135,11 +15220,15 @@
 
   // The search of this film: the running or finished one, or a new one
   function prepared(card) {
-    var key = keyOf(card);
-    ahead.slice().forEach(function (p) { if (p.key === key ? !usable(p) : !p.session.isFinished()) drop(p); });
+    var key = keyOf(card), ua = null, uaAt = 0;
+    ahead.slice().forEach(function (p) {
+      if (p.key === key ? usable(p) : p.session.isFinished()) return;
+      if (p.key === key && usableUa(p)) { ua = p.ua; uaAt = p.uaAt; p.ua = null; } // only the other part is repeated
+      drop(p);
+    });
     for (var i = 0; i < ahead.length; i++) if (ahead[i].key === key) return ahead[i];
     while (ahead.length >= PREPARED_MAX) drop(ahead[0]);
-    var p = { key: key, card: card, session: BB.SearchEngine.createSession(card, { only: 'net' }), at: Date.now(), asked: {}, dead: {}, links: 0 };
+    var p = { key: key, card: card, session: BB.SearchEngine.createSession(card, { only: 'net' }), at: Date.now(), asked: {}, dead: {}, links: 0, ua: ua, uaAt: uaAt };
     ahead.push(p);
     var t = null;
     function soon() { if (!t) t = setTimeout(function () { t = null; askLink(p); }, 100); }
@@ -15153,6 +15242,7 @@
   function askLink(p) {
     if (run || p.links >= LINKS_AHEAD || ahead.indexOf(p) === -1 || (p.session.isCancelled() && !usable(p))) return;
     var r = choice(p.card, p.session, p.dead);
+    if (p.ua) r.ua = p.ua;
     var best = candidates(r)[0];
     if (!best || (r.serial && !r.target)) return;
     var g = BB.MagicPicker.grade(best, r.pickOpts), it = best.item;
@@ -15198,16 +15288,40 @@
     setTimeout(function () { warmed[m[0]] = 0; if (l.parentNode) l.parentNode.removeChild(l); }, 60000);
   }
 
-  function hasPlugins(query) {
+  function hasPlugins(query, test) {
     if (!BB.PluginHarvest) return false;
     try {
       BB.PluginHarvest.refreshAdapters();
-      return BB.SourceManager.getEnabledAdapters(query).some(function (a) { return /^harv_/.test(String(a.id)); });
+      return BB.SourceManager.getEnabledAdapters(query).some(function (a) { return /^harv_/.test(String(a.id)) && (!test || test(a)); });
     } catch (e) { return false; }
   }
+  function isOther(a) { return !BB.MagicPicker.isUaFirst(a); }
+
+  // ---- FilmUA, UAFilms, Obriy: the first choice of the Ukrainian interface
+  function wantsUa() { return BB.MagicPicker.langs()[0] === 'uk'; }
+  function usableUa(p) {
+    var s = p.ua;
+    if (!s || s.isCancelled() || Date.now() - p.uaAt > PREPARED_TTL_MS) return false;
+    var items = s.getItems();
+    return !s.isFinished() || !items.length || items.some(BB.PluginHarvest.isAlive);
+  }
+  function dropUa(p) {
+    var s = p.ua;
+    if (!s || (run && run.ua === s)) return;
+    if (!over(s)) s.cancel();
+    p.ua = null;
+  }
+  function askUa(p) {
+    ahead.forEach(dropUa); // one card at a time: a new search closes the windows of the old one
+    clearTimeout(cleanT);
+    p.ua = BB.SearchEngine.createSession(p.card, { only: 'plugins', part: { name: 'ua', test: BB.MagicPicker.isUaFirst } });
+    p.uaAt = Date.now();
+    p.ua.start();
+  }
+
   function askPlugins(r) {
     r.pluginsLeft = false;
-    r.plugins = BB.SearchEngine.createSession(r.card, { only: 'plugins' });
+    r.plugins = BB.SearchEngine.createSession(r.card, { only: 'plugins', part: r.split ? { name: 'other', test: isOther } : null, keepWindows: !!r.ua });
     follow(r, r.plugins);
     r.plugins.start();
   }
@@ -15222,25 +15336,40 @@
     for (var i = cards.length - 1; i >= 0; i--) if (cards[i].activity === activity) return cards[i].card;
     return null;
   }
-  var prepT = null;
+  var prepT = null, uaT = null;
   function prepareSoon(card, activity) {
     // a card left behind may finish loading late: it must not stop the search of the card on the screen
     var now = activeCard();
     if (now && activity && now.activity !== activity) return;
     clearTimeout(prepT);
+    clearTimeout(uaT);
     if (!card || !flag('magic_on') || !flag('magic_prefetch')) return;
-    prepT = setTimeout(function () {
+    function here() {
       var a = activeCard();
-      if (run || !a || (activity && a.activity !== activity) || playerOpened()) return;
+      return !run && !!a && (!activity || a.activity === activity) && !playerOpened();
+    }
+    prepT = setTimeout(function () {
+      if (!here()) return;
       try { askLink(prepared(card)); } catch (e) {}
     }, PREPARE_DELAY_MS);
+    if (wantsUa()) uaT = setTimeout(function () {
+      if (!here()) return;
+      try {
+        var p = prepared(card);
+        if (!usableUa(p) && hasPlugins(p.session.query, BB.MagicPicker.isUaFirst)) askUa(p);
+      } catch (e) {}
+    }, UA_DELAY_MS);
   }
   // Another screen: an unfinished search in advance stops, its sources are free for that screen
   function onActivity(e) {
     if (!e || e.type !== 'start' || run) return;
     clearTimeout(prepT);
-    ahead.slice().forEach(function (p) { if (!p.session.isFinished()) drop(p); });
+    clearTimeout(uaT);
     var c = e.component === 'full' && e.object && cardOf(e.object.activity);
+    ahead.slice().forEach(function (p) {
+      if (p.ua && !(c && p.key === keyOf(c))) { dropUa(p); cleanLater(); }
+      if (!p.session.isFinished()) drop(p);
+    });
     if (c) prepareSoon(c, e.object.activity);
   }
 

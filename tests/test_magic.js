@@ -27,7 +27,7 @@ test('Ukrainian names are recognised (Cyrillic, no \\b)', function () {
 });
 test('"Не требуется" and "1080p" are not names of voices', function () {
   eq(['Не требуется', '1080p', '4K', 'HD'].map(function (v) { var i = M.voiceInfo(it(v, 'HDVB', 0)); return i.name + i.key; }), ['', '', '', '']);
-  eq(best([it('Не требуется', 'WTCH [HDVB]', 0), it('Не требуется', 'Z01 [HDVB]', 0), it('Sunflower version', 'Z01 [Filmix]', 720)]), 'Sunflower version / Z01 [Filmix]');
+  eq(best([it('Не требуется', 'WTCH [HDVB]', 0), it('Не требуется', 'Z01 [HDVB]', 0), it('Sunflower version', 'Z01 [Filmix]', 0)]), 'Sunflower version / Z01 [Filmix]');
 });
 test('voice beats quality: dubbing 1080p before one-voice 4K', function () {
   eq(best([it('Одноголосый', 'Rezka', 2160), it('Дубляж', 'Rezka', 1080)]), 'Дубляж / Rezka');
@@ -72,11 +72,64 @@ test('early start only for a real find', function () {
   var o = { langs: ['uk', 'ru', 'en'] };
   function g(i) { return M.grade(M.rank([i], o)[0], o); }
   eq(g(it('Дубляж', 'Ashdi', 1080)), 'great');
-  eq(g(it('Дубляж', 'Ashdi', 720)), 'good');
-  eq(g(it('Дубляж', 'Rezka', 1080)), 'ok');
-  eq(g(it('Одноголосый', 'Rezka', 1080)), 'weak');
-  eq(g(it('1080p', 'Rezka', 1080)), 'weak'); // a row that does not name its voice is not a quick choice
-  eq(g(it('Українські субтитри', 'Ashdi', 1080)), 'weak');
+  eq(g(it('Дубляж', 'Ashdi', 0)), 'good');
+  eq(g(it('Дубляж', 'Ashdi', 720)), 'fair'); // 1080p may still come
+  eq(g(it('Одноголосий', 'Ashdi', 1080)), 'fair');
+  eq(g(it('Дубляж', 'Rezka', 2160)), 'other'); // Russian is waited out with the Ukrainian interface
+  eq(g(it('Українські субтитри', 'Ashdi', 1080)), 'other');
+  eq(g(it('Українська', 'Обрій TV [Eneyida]', 1080, { sourceId: 'harv_obrij_tv_watch' })), 'great');
+  o = { langs: ['ru', 'uk', 'en'] };
+  eq(g(it('Дубляж', 'Rezka', 1080)), 'great');
+  eq(g(it('Дубляж', 'Ashdi', 1080)), 'other');
+});
+test('the language of the interface decides, the old order setting does not', function () {
+  store.language = 'uk';
+  eq(M.langs(), ['uk', 'ru', 'en']);
+  store.bb9_lang_pref = 'ru,uk,en';
+  eq(M.langs(), ['uk', 'ru', 'en']);
+  store.language = 'ru';
+  eq(M.langs(), ['ru', 'uk', 'en']);
+  store.bb9_ui_lang = 'uk';
+  eq(M.langs(), ['uk', 'ru', 'en']);
+  store.bb9_lang_pref = 'en,uk,ru';
+  eq(M.langs()[0], 'en');
+});
+test('best quality of the right language: 4K, 1080p, unknown, 720p', function () {
+  var o = { langs: ['uk', 'ru', 'en'] };
+  eq(best([it('Дубляж', 'Ashdi', 720), it('Багатоголосий', 'UAKino', 1080)], o), 'Багатоголосий / UAKino');
+  eq(best([it('Дубляж', 'Ashdi', 1080), it('Багатоголосий', 'Eneyida', 2160)], o), 'Багатоголосий / Eneyida');
+  eq(best([it('Дубляж', 'Rezka', 2160), it('Дубляж', 'Ashdi', 480)], o), 'Дубляж / Ashdi');
+  o = { langs: ['ru', 'uk', 'en'] };
+  eq(best([it('Дубляж', 'Rezka', 720), it('LostFilm', 'WTCH', 1080), it('Дубляж', 'Ashdi', 2160)], o), 'LostFilm / WTCH');
+});
+test('an upload from VK does not win with "4K" in its name', function () {
+  var o = { langs: ['ru', 'uk', 'en'] }, vk = it('Головоломка 2 (2024) | 4K', 'Lumio Free [VK Видео]', 2160);
+  eq(best([vk, it('Дублированный', 'Lumio Free [Phantom]', 1080)], o), 'Дублированный / Lumio Free [Phantom]');
+  eq(M.grade(M.rank([vk], o)[0], o), 'fair');
+});
+test('FilmUA, UAFilms and Obriy come first for a Ukrainian voice, but not before a better quality', function () {
+  var uk = { langs: ['uk', 'ru', 'en'] }, ru = { langs: ['ru', 'uk', 'en'] };
+  function ob(q) { return it('Українська', 'Обрій TV [Eneyida]', q, { sourceId: 'harv_obrij_tv_watch', language: 'uk' }); }
+  function uf(q) { return it('ZetVideo', 'UAFilms [ZetVideo]', q, { sourceId: 'harv_uafilms', language: 'uk' }); }
+  var other = it('Українська', 'Lumio [Phantom]', 1080);
+  eq(best([other, ob(1080)], uk), 'Українська / Обрій TV [Eneyida]');
+  eq(best([ob(1080), uf(0)], uk), 'Українська / Обрій TV [Eneyida]');
+  eq(best([it('Дубляж', 'Ashdi', 720), uf(0)], uk), 'ZetVideo / UAFilms [ZetVideo]');
+  eq(best([other, uf(0)], uk), 'ZetVideo / UAFilms [ZetVideo]');
+  eq(best([it('Дубляж', 'Ashdi', 2160), ob(1080)], uk), 'Дубляж / Ashdi');
+  eq(best([it('Дубляж', 'Rezka', 1080), ob(1080)], ru), 'Дубляж / Rezka');
+  eq([{ id: 'harv_uafilms' }, { id: 'harv_lampackinohub', name: 'FilmUA (плагин)' }, { id: 'harv_x', name: 'FilmUA (плагин)' }, { id: 'harv_cinema_online', name: 'Cinema' }, { id: 'wtch', name: 'WTCH' }, { id: 'harv_uakino_online', name: 'UAFresh (UAKino)' }].map(M.isUaFirst), [true, true, true, false, false, false]);
+});
+test('a Russian voice the button once chose itself is not carried on with the Ukrainian interface', function () {
+  var card = { id: 9 }, o = ['uk', 'ru', 'en'];
+  M.rememberVoice(card, it('LostFilm', 'WTCH', 1080));
+  eq(M.rememberedVoice(card, o), '');
+  M.rememberVoice(card, it('LostFilm', 'WTCH', 1080), true); // chosen on the player's panel
+  eq(M.rememberedVoice(card, o), 'ru:lostfilm');
+  M.rememberVoice(card, it('LostFilm', 'WTCH', 1080));       // the next episode started by the button
+  eq(M.rememberedVoice(card, o), 'ru:lostfilm');
+  M.rememberVoice(card, it('Цікава Ідея', 'Ashdi', 1080));
+  eq(M.rememberedVoice(card, o), 'uk:tsikava');
 });
 test('of two equal variants the one with a ready link starts; a better voice is still waited for', function () {
   var o = { langs: ['uk', 'ru', 'en'] };

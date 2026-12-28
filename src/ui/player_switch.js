@@ -37,7 +37,7 @@
     var all = c.all() || [], list = [], seen = {}, i;
     for (i = 0; i < all.length; i++) if (all[i] && !seen[all[i].id] && sameEpisode(all[i], c.item)) { seen[all[i].id] = 1; list.push(all[i]); }
     if (!seen[c.item.id]) list.push(c.item);
-    return BB.MagicPicker.rank(list, { langs: BB.QualitySorter.parseLangPrefs(), stats: BB.MagicPicker.stats(), title: c.query && c.query.title || '' });
+    return BB.MagicPicker.rank(list, { langs: BB.MagicPicker.langs(), stats: BB.MagicPicker.stats(), title: c.query && c.query.title || '' });
   }
   function sourceName(it) { return String(it.sourceName || it.sourceId || '').replace(/\s*\((?:плагин|установлен)\)\s*$/i, ''); }
   function voiceId(v) { return v.key || v.lang + ':?'; }
@@ -208,7 +208,7 @@
       } catch (e) {}
     }, 700);
     BB.MagicPicker.remember(ch.item, true);
-    if (ctx && ctx.query && ctx.query.rawCard) BB.MagicPicker.rememberVoice(ctx.query.rawCard, ch.item);
+    if (ctx && ctx.query && ctx.query.rawCard) BB.MagicPicker.rememberVoice(ctx.query.rawCard, ch.item, true);
   }
 
   function failed() {
