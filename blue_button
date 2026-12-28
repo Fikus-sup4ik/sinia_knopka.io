@@ -1,6 +1,6 @@
 /*
  * ============================================================================
- * BLUE-BUTTON NEXT 2.12.3 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
+ * BLUE-BUTTON NEXT 2.12.4 — UNIVERSAL SOURCE AGGREGATOR FOR LAMPA
  * ============================================================================
  * Strict ES5 single-file bundle (47 modules). The src/ tree is not in this repository:
  * modules are replaced in place with tools/build.js (see CHANGELOG.md).
@@ -29,9 +29,9 @@
   'use strict';
   var BB = root.BB8 = root.BB8 || {};
 
-  BB.VERSION = '2.12.3';
+  BB.VERSION = '2.12.4';
   BB.EDITION = 'FULL';
-  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.12.3';
+  BB.RELEASE_LABEL = 'BLUE-BUTTON NEXT 2.12.4';
   // IDs stay unchanged so saved settings, enabled-source maps and tokens survive the upgrade.
   BB.PLUGIN_ID = 'blue_button_next_v2_full';
   BB.COMPONENT_ID = 'blue_button_next_v2_aggregator';
@@ -13793,6 +13793,11 @@
   var UK_RE = /[іїєґ]|украин|(?:^|[^a-z])(?:ukr|ua)(?:$|[^a-z])|(?:^|[^а-я])укр(?:$|[^а-я])/i;
   // voices of these sources are Ukrainian unless their own name says otherwise
   var UK_SOURCE_RE = /обрій|obrij|ashdi|ua\s*kino|uafresh|uaserials?|uaflix|uafilm|kinotron|eneyida|zet\s*video|tortuga|sniplyo/i;
+  // FilmUA asks Ukrainian sites; only these balancers of it are Russian or mixed
+  var FILMUA_RE = /^\s*film\s*[-_]?ua(?![a-z])(?!.*\[(?:filmix|kinoteatr|hdvb|rezka|kodik|collaps|alloha|vk|veoveo|kinopub))/i;
+  var OTHER_LANG_RE = /[қңғұүәөһ]|казах|узбек|груз|(?:^|[^a-z])(?:kaz|uzb|geo)(?:$|[^a-z])/i;
+  var OTHER_SOURCE_RE = /geosaitebi/i;
+  var EN_RE = /(?:^|[^a-z])(?:eng|english)(?:$|[^a-z])|англ/i;
   var RU_RE = /рус|русск|(?:^|[^a-z])(?:rus|ru)(?:$|[^a-z])|ы|э|ъ/i;
 
   var KIND_SCORE = { dub: 150, studio: 130, mvo: 110, unknown: 80, dvo: 70, avo: -20, original: -1900, subs: -2000 };
@@ -13814,11 +13819,16 @@
     return /^harv_/.test(id) && (UA_ID_RE.test(id) || UA_NAME_RE.test(text(source.sourceName || source.name)));
   }
 
-  // The language of the interface decides; English first stays only when it was chosen in the settings
+  // The language of the app itself decides (2.12.4: not the language of the BLUE-BUTTON screen, which may
+  // have been set to another one long ago); English first stays only when it was chosen in the settings
   function langs() {
     var set = text(BB.Storage && BB.Storage.get('lang_pref', '')).toLowerCase();
     if (/^\s*en/.test(set)) return ['en', 'uk', 'ru'];
-    return BB.I18n && BB.I18n.getLang() === 'uk' ? ['uk', 'ru', 'en'] : ['ru', 'uk', 'en'];
+    var app = '';
+    try { app = text(root.Lampa.Storage.get('language', '')).toLowerCase(); } catch (e) {}
+    if (app === 'ua') app = 'uk';
+    if (app !== 'uk' && app !== 'ru') app = BB.I18n ? BB.I18n.getLang() : 'ru';
+    return app === 'uk' ? ['uk', 'ru', 'en'] : ['ru', 'uk', 'en'];
   }
 
   function text(v) { return String(v === undefined || v === null ? '' : v); }
@@ -13840,11 +13850,14 @@
     else if (ORIGINAL_RE.test(raw)) kind = 'original';
 
     var lang;
-    if (UK_RE.test(raw)) lang = 'uk';
+    if (OTHER_LANG_RE.test(raw)) lang = 'other';
+    else if (UK_RE.test(raw)) lang = 'uk';
     else if (studio && studio[2]) lang = studio[2];
     else if (kind === 'original') lang = 'en';
     else if (RU_RE.test(raw)) lang = 'ru';
-    else if (UK_SOURCE_RE.test(src)) lang = 'uk';
+    else if (EN_RE.test(raw)) lang = 'en';
+    else if (UK_SOURCE_RE.test(src) || FILMUA_RE.test(src)) lang = 'uk';
+    else if (OTHER_SOURCE_RE.test(src)) lang = 'other';
     else lang = text(item && item.language).toLowerCase() || 'ru';
 
     // one key for the same voice under different spellings: this is what is counted across sources

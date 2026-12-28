@@ -89,10 +89,21 @@ test('the language of the interface decides, the old order setting does not', fu
   eq(M.langs(), ['uk', 'ru', 'en']);
   store.language = 'ru';
   eq(M.langs(), ['ru', 'uk', 'en']);
-  store.bb9_ui_lang = 'uk';
+  store.bb9_ui_lang = 'uk'; // the BLUE-BUTTON screen in Ukrainian, the app in Russian: Russian
+  eq(M.langs(), ['ru', 'uk', 'en']);
+  store.language = 'uk'; store.bb9_ui_lang = 'ru';
   eq(M.langs(), ['uk', 'ru', 'en']);
+  store.language = 'en'; // neither: the BLUE-BUTTON screen decides
+  eq(M.langs(), ['ru', 'uk', 'en']);
   store.bb9_lang_pref = 'en,uk,ru';
   eq(M.langs()[0], 'en');
+});
+test('Ukrainian, Kazakh and English voices are not taken for Russian ones', function () {
+  function l(v, s, m) { return M.voiceInfo(it(v, s, 1080, m)).lang; }
+  eq([l('Дубляж', 'FilmUA [Eneyida]'), l('Дубляж', 'FilmUA [KinoUkr]'), l('Дубльований', 'UAFilms [Ashdi]', { language: 'uk' })], ['uk', 'uk', 'uk']);
+  eq([l('Дубляж', 'FilmUA [Filmix]'), l('Дубляж [Ukr]', 'FilmUA [Filmix]'), l('Дубляж [Rus, Eng]', 'WTCH [Filmix]')], ['ru', 'uk', 'ru']);
+  eq([l('Қазақша', 'Z01 [HDVB]'), l('Начало', 'Z01 [Geosaitebi]'), l('MVO [Eng]', 'WTCH [X]')], ['other', 'other', 'en']);
+  eq(best([it('Қазақша', 'HDVB', 1080), it('Дублированный', 'Kodik', 720)], { langs: ['ru', 'uk', 'en'] }), 'Дублированный / Kodik');
 });
 test('best quality of the right language: 4K, 1080p, unknown, 720p', function () {
   var o = { langs: ['uk', 'ru', 'en'] };
